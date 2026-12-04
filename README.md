@@ -48,9 +48,11 @@ Students are not app users. Each student belongs to a program and has one adviso
 
 ### Student list files
 
-Upload the university's "Students Information" report as it is. Accepted: Excel (`.xlsx`), web-page exports
-(`.html`, and `.xls` files that are really web pages), PDF (text PDFs, not scans), and CSV/TSV (UTF-8 or Windows Arabic).
-A genuine old binary `.xls` gets a message asking to save it as `.xlsx`.
+Upload the university's "Students Information" report as it is. Accepted: Excel (`.xlsx`, and old Excel 97-2003
+`.xls`), OpenDocument (`.ods`), web-page exports (`.html`, and `.xls` files that are really web pages), PDF (text PDFs,
+not scans), and CSV/TSV (UTF-8 or Windows Arabic). The format is detected from the file's contents, not its name.
+Old `.xls` and `.ods` files are read with SheetJS, installed from its official site (cdn.sheetjs.com) because the
+copy on npm is outdated and has known security problems.
 
 The header row is found anywhere near the top, so titles above it are fine; repeated headers, totals and page
 numbers are skipped. Headings can be English or Arabic (`ID` / `الرقم الجامعي`, `Name` / `الاسم`, `Major` / `التخصص`,

@@ -3,6 +3,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { startServer, client } from '../helpers/server.js';
+import * as XLSX from 'xlsx';
 import { cp1256, uniHtml } from '../helpers/fixtures.js';
 
 const FIX = new URL('../fixtures/', import.meta.url);
@@ -68,6 +69,20 @@ describe('university report uploads', () => {
     const s = (await mine(T.faisal)).find((x) => x.student_no === '442000201');
     assert.equal(s.name, 'طالب تجريبي');
     assert.equal(s.gpa, '3.10');
+  });
+  it('adds students from a genuine old-format Excel 97-2003 (.xls) file', async () => {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Students Information'],
+      ['Sequence', 'ID', 'Name', 'Major', 'Mobile', 'GPA', 'Earned Hours', 'Status'],
+      [1, 442000401, 'Old Format One', 'Computer Science', 966500000401, 3.4, 30, 'Regular'],
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const r = await api.upload('/api/students/upload', T.faisal, 'StudentsInformation.xls', XLSX.write(wb, { type: 'buffer', bookType: 'biff8' }));
+    assert.equal(r.body.created, 1, JSON.stringify(r.body));
+    const s = (await mine(T.faisal)).find((x) => x.student_no === '442000401');
+    assert.equal(s.program_code, 'CS');
+    assert.equal(s.phone, '966500000401');
   });
   it('a program assistant cannot add another program\'s students from the report', async () => {
     const r = await api.upload('/api/students/upload', T.sara, 'list.html', uniHtml([

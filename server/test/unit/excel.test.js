@@ -2,6 +2,7 @@ import '../helpers/env.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
+import * as XLSX from 'xlsx';
 import fs from 'node:fs';
 import { parseStudentSheet, buildTemplate, buildRosterTemplate, norm } from '../../src/excel.js';
 import { cp1256, makePdf, uniPdf } from '../helpers/fixtures.js';
@@ -148,10 +149,36 @@ describe('university report formats', () => {
     assert.equal(rows[2].student_no, '442000003');
     assert.equal(rows[2].status, 'Warning');
   });
-  it('explains a PDF that is only a scanned image, and an old binary .xls', async () => {
+  it('explains a PDF that is only a scanned image', async () => {
     await assert.rejects(parseStudentSheet(makePdf([[]]), 's.pdf'), /scanned image/);
+  });
+  for (const bookType of ['biff8', 'xls', 'ods']) {
+    it(`reads a genuine ${bookType === 'ods' ? 'OpenDocument (.ods)' : `old binary Excel (${bookType})`} sheet`, async () => {
+      const ws = XLSX.utils.aoa_to_sheet([
+        ['Students Information'],
+        [],
+        ['م', 'الرقم الجامعي', 'الاسم', 'التخصص', 'الجوال', 'المعدل', 'Earned Hours', 'Status'],
+        [1, 442000030, 'Huda Saleh', 'Computer Science', 966501234567, 2.9, 64, 'Regular'],
+        [2, 442000031, 'Omar Khalid', 'Information Systems', 966509876543, 3.25, 98, 'Academic Warning'],
+      ]);
+      for (const ref of ['F4', 'F5']) ws[ref].z = '0.00';
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Students');
+      const buf = XLSX.write(wb, { type: 'buffer', bookType });
+      const { rows } = await parseStudentSheet(buf, `list.${bookType === 'ods' ? 'ods' : 'xls'}`);
+      assert.equal(rows.length, 2);
+      assert.deepEqual({ ...rows[0] }, {
+        _row: 4, student_no: '442000030', name: 'Huda Saleh', program: 'Computer Science', phone: '966501234567',
+        // SheetJS's .ods writer drops the 0.00 number format, so that test file holds a plain 2.9.
+        gpa: bookType === 'ods' ? '2.9' : '2.90', earned_hours: '64', status: 'Regular',
+      });
+      assert.equal(rows[1].gpa, '3.25');
+      assert.equal(rows[1].status, 'Academic Warning');
+    });
+  }
+  it('reports a damaged old-format .xls instead of crashing', async () => {
     const biff = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)]);
-    await assert.rejects(parseStudentSheet(biff, 'old.xls'), /Save As > Excel Workbook \(\.xlsx\)/);
+    await assert.rejects(parseStudentSheet(biff, 'old.xls'));
   });
   it('reads Arabic headings in a Windows-Arabic CSV, with letter variants and a different separator', async () => {
     const text = 'تقرير الطلاب\nالرقم الجامعى;اسم الطالب;التخصص;الجوال;المعدل التراكمى;الحالة;الساعات المكتسبة\n'

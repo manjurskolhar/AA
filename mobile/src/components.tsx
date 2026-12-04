@@ -130,7 +130,8 @@ export function AppointmentRow({ a, onPress, showAdvisor, showStatus, title }: {
 /** File types the student-list uploads accept: Excel (.xlsx/.xls), PDF, CSV and web page exports. */
 export const STUDENT_LIST_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
-  'application/pdf', 'text/html', 'text/csv', 'text/comma-separated-values', 'text/plain',
+  'application/vnd.oasis.opendocument.spreadsheet', 'application/pdf', 'text/html', 'text/csv',
+  'text/comma-separated-values', 'text/plain',
 ];
 
 /** Tap-to-choose file area for student-list uploads. */

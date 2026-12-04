@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import * as XLSX from 'xlsx';
 
 export const TEMPLATE_COLUMNS = [
   { header: 'Student ID', key: 'student_no', width: 16 },
@@ -354,12 +355,48 @@ async function readPdf(buffer) {
   return grid;
 }
 
+/**
+ * Old binary Excel (.xls, Excel 97-2003) and OpenDocument (.ods) sheets, read with SheetJS.
+ * Cells keep their displayed text (so a GPA shows as 2.90, not 2.9) unless Excel would show a long number in
+ * scientific notation (IDs, phone numbers), where the full number is used.
+ */
+function readWithSheetJs(buffer) {
+  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true, cellFormula: false, cellHTML: false, sheetStubs: false });
+  return wb.SheetNames.map((name) => {
+    const ws = wb.Sheets[name];
+    if (!ws['!ref']) return [];
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    const rows = [];
+    for (let r = range.s.r; r <= Math.min(range.e.r, range.s.r + 20000); r++) {
+      const cells = [];
+      for (let c = range.s.c; c <= Math.min(range.e.c, range.s.c + 200); c++) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        let text = '';
+        if (cell && cell.v != null) {
+          if (cell.v instanceof Date) text = cell.v.toISOString().slice(0, 10);
+          else if (typeof cell.v === 'number' && (!cell.w || /e[+-]?\d+$/i.test(cell.w))) text = String(cell.v);
+          else text = String(cell.w ?? cell.v);
+        }
+        cells.push(text.trim());
+      }
+      if (cells.some(Boolean)) rows.push({ n: r + 1, cells });
+    }
+    return rows;
+  });
+}
+
+const isOleFile = (b) => b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0; // binary .xls
+const isOds = (b) => b.subarray(30, 100).toString('latin1').includes('application/vnd.oasis.opendocument.spreadsheet');
+
 /** Work out the format from the bytes, not the file name: exports are often saved with the wrong extension. */
 async function readGrids(buffer) {
   if (buffer.subarray(0, 1024).toString('latin1').includes('%PDF-')) return [await readPdf(buffer)];
-  if (buffer[0] === 0x50 && buffer[1] === 0x4b) return readXlsxSheets(buffer); // ZIP container: .xlsx
-  if (buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11 && buffer[3] === 0xe0) {
-    throw new Error('this is an old-format Excel file (.xls). Open it in Excel, choose File > Save As > Excel Workbook (.xlsx), and upload that file');
+  if (isOleFile(buffer) || isOds(buffer)) return readWithSheetJs(buffer); // .ods with its usual 'mimetype' entry first
+  if (buffer[0] === 0x50 && buffer[1] === 0x4b) { // ZIP container: .xlsx, or .ods
+    let sheets = null;
+    try { sheets = await readXlsxSheets(buffer); } catch { /* not .xlsx: try SheetJS */ }
+    if (sheets?.some((rows) => rows.length)) return sheets;
+    return readWithSheetJs(buffer);
   }
   const text = decodeText(buffer);
   if (/<(table|html|tr)\b/i.test(text.slice(0, 200_000))) return [readHtml(text)];
@@ -378,7 +415,7 @@ function headerMap(cells) {
 }
 
 /**
- * Read a student list (.xlsx, CSV/TSV, PDF, or an HTML table, including HTML saved as .xls).
+ * Read a student list (.xlsx, .xls, .ods, CSV/TSV, PDF, or an HTML table, including HTML saved as .xls).
  * Finds the header row anywhere in the first rows of any sheet and skips title, blank, footer and repeated header rows.
  */
 export async function parseStudentSheet(buffer, filename = '', { requireName = true } = {}) {

@@ -341,7 +341,7 @@ const sheetExtras = (row) => [
 const EXTRA_COLS = 'campus, major, department, earned_hours, gpa, academic_status';
 const EXTRA_UPDATE = `campus = COALESCE(?, campus), major = COALESCE(?, major), department = COALESCE(?, department),
   earned_hours = COALESCE(?, earned_hours), gpa = COALESCE(?, gpa), academic_status = COALESCE(?, academic_status)`;
-const SHEET_TYPES = /\.(xlsx|xlsm|xls|csv|tsv|txt|htm|html|pdf)$/i;
+const SHEET_TYPES = /\.(xlsx|xlsm|xls|ods|csv|tsv|txt|htm|html|pdf)$/i;
 const SHEET_TYPES_MESSAGE = 'Upload an Excel file (.xlsx or .xls), a PDF, a CSV file, or a web page export (.html)';
 
 app.post('/api/students', h((req, res) => {
