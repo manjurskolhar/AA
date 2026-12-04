@@ -12,6 +12,12 @@ export function securityHeaders(req, res, next) {
   if (req.path.startsWith('/api')) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
+  } else {
+    // Web app pages: only load code and data from this server (React Native Web uses inline styles).
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+      "font-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+    ].join('; '));
   }
   res.removeHeader('X-Powered-By');
   next();

@@ -4,13 +4,17 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
- * API address: EXPO_PUBLIC_API_URL if set, otherwise the machine running the Expo dev server on port 4000
- * (so a phone using Expo Go on the same Wi-Fi reaches the server without configuration).
+ * API address: EXPO_PUBLIC_API_URL if set. Otherwise, the web app served by the server itself uses its own
+ * address, and during development the machine running the Expo dev server on port 4000 (so a phone using
+ * Expo Go on the same Wi-Fi reaches the server without configuration).
  */
 function resolveBaseUrl(): string {
   const fromEnv = process.env.EXPO_PUBLIC_API_URL;
   if (fromEnv) return fromEnv.replace(/\/$/, '');
-  if (Platform.OS === 'web' && typeof window !== 'undefined') return `http://${window.location.hostname}:4000`;
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const devServer = ['8081', '19006'].includes(window.location.port);
+    return devServer ? `http://${window.location.hostname}:4000` : window.location.origin;
+  }
   const host = Constants.expoConfig?.hostUri?.split(':')[0];
   return `http://${host || 'localhost'}:4000`;
 }

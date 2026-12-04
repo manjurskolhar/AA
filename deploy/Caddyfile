@@ -1,0 +1,14 @@
+# Caddy gets and renews the HTTPS certificate for your domain automatically.
+# Replace counselling.example.edu with your domain, then:
+#   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+counselling.example.edu {
+	encode gzip
+	request_body {
+		max_size 6MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:4000
+}

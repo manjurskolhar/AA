@@ -132,10 +132,11 @@ BACKUP_PASSPHRASE='a long private phrase' npm run restore -- data/backups/counse
 
 ## Going to production
 
-- Host the server somewhere with **HTTPS** and set `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PORT`, `DATA_DIR`.
-  Follow "Protecting student data" above, including encrypted daily backups.
-- Build store apps with EAS: `npm i -g eas-cli && eas build -p android` / `eas build -p ios`
-  (iOS builds need an Apple Developer account), with `EXPO_PUBLIC_API_URL` pointing at the hosted server.
+Step-by-step hosting on your own domain (Linux server, HTTPS, daily backups, phone app builds):
+see [deploy/DEPLOY.md](deploy/DEPLOY.md).
+
+The server also delivers the web version of the app from the same address.
+Build it with `npx expo export -p web` in `mobile/`.
 
 ## Project layout
 
@@ -147,6 +148,7 @@ server/src/excel.js     Excel/CSV parsing and template
 server/src/seed.js      first admin + demo data
 server/src/security.js  headers, rate limits, lockout, password rules, activity log
 server/src/backup.js    encrypted backup; restore.js decrypts one
+deploy/                 Caddy (HTTPS), systemd service, daily backup timer, settings template, DEPLOY.md
 mobile/App.tsx          navigation (tabs per role)
 mobile/src/screens/     Login, Home, Students (+ upload), Cases (concerns), Appointments, Admin
 mobile/src/api.ts       API client and types

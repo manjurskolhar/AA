@@ -1,0 +1,14 @@
+[Unit]
+Description=Academic Counselling encrypted backup
+
+[Service]
+Type=oneshot
+User=counselling
+Group=counselling
+WorkingDirectory=/opt/counselling/server
+EnvironmentFile=/etc/counselling/counselling.env
+ExecStart=/usr/bin/node --no-warnings src/backup.js
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/counselling

@@ -1,0 +1,21 @@
+[Unit]
+Description=Academic Counselling server
+After=network.target
+
+[Service]
+User=counselling
+Group=counselling
+WorkingDirectory=/opt/counselling/server
+EnvironmentFile=/etc/counselling/counselling.env
+ExecStart=/usr/bin/node --no-warnings src/index.js
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/counselling
+
+[Install]
+WantedBy=multi-user.target

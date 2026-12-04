@@ -3,6 +3,9 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db, tx } from './db.js';
 import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
 import { parseStudentSheet, buildTemplate, buildRosterTemplate } from './excel.js';
@@ -883,6 +886,18 @@ app.get('/api/dashboard', (req, res) => {
 
 // ---------- Errors ----------
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+
+// ---------- Web app ----------
+// The exported web build (npx expo export -p web) is served from the same address as the API.
+const WEB_DIR = path.resolve(process.env.WEB_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../mobile/dist'));
+const WEB_INDEX = path.join(WEB_DIR, 'index.html');
+if (fs.existsSync(WEB_INDEX)) {
+  app.use(express.static(WEB_DIR, { index: false, maxAge: '1h' }));
+  app.get('/{*page}', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(WEB_INDEX);
+  });
+}
 app.use((err, _req, res, _next) => {
   if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 5 MB' : err.message });
   const status = err.status || 500;
@@ -892,7 +907,10 @@ app.use((err, _req, res, _next) => {
 
 ensureAdmin();
 const PORT = Number(process.env.PORT || 4000);
-app.listen(PORT, '0.0.0.0', () => {
-  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
-  console.log(`Counselling API listening on http://localhost:${PORT}${lan ? ` and http://${lan.address}:${PORT}` : ''}`);
+// HOST=127.0.0.1 when a reverse proxy (Caddy, nginx) on the same machine handles HTTPS.
+const HOST = process.env.HOST || '0.0.0.0';
+app.listen(PORT, HOST, () => {
+  const lan = HOST === '0.0.0.0' && Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  console.log(`Counselling API listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${lan ? ` and http://${lan.address}:${PORT}` : ''}`);
+  console.log(fs.existsSync(WEB_INDEX) ? `Web app served from ${WEB_DIR}` : 'No web build found; run "npx expo export -p web" in mobile/ to serve the web app');
 });
