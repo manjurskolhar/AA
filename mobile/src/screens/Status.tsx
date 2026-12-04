@@ -3,7 +3,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import {
-  Card, Empty, ErrorText, Icon, Loading, Text, colors, formatDate, styles, useLoad,
+  Card, Empty, ErrorText, Icon, Loading, SectionTitle, Text, colors, formatDate, styles, useLoad,
 } from '../ui';
 
 export interface StatusCounts {
@@ -13,7 +13,9 @@ interface CollegeStatus extends StatusCounts { id: number; name: string; program
 interface ProgramStatus extends StatusCounts {
   id: number; name: string; code: string; college_id: number; college_name: string; advisors: number; assistant_name?: string | null;
 }
-interface AdvisorStatus extends StatusCounts { id: number | null; name: string; email?: string | null; oldest_open?: string | null }
+interface AdvisorStatus extends StatusCounts {
+  id: number | null; name: string; email?: string | null; oldest_open?: string | null; program_id?: number; program_code?: string;
+}
 
 function Legend({ n, label, color }: { n: number; label: string; color: string }) {
   return (
@@ -37,11 +39,18 @@ export function StatusCard({ title, subtitle, c, onPress }: { title: string; sub
           <Text style={styles.sub}>
             {subtitle ? `${subtitle}  ·  ` : ''}{c.students} student{c.students === 1 ? '' : 's'}  ·  {c.total} concern{c.total === 1 ? '' : 's'}
           </Text>
+          {c.total ? (
+            <Text style={{ fontSize: 14, fontWeight: '600', marginTop: 4 }}>
+              <Text style={{ color: colors.ok, fontWeight: '600' }}>{c.resolved} completed</Text>
+              <Text style={{ color: colors.muted }}>{'  ·  '}</Text>
+              <Text style={{ color: c.open + c.scheduled ? colors.danger : colors.muted, fontWeight: '600' }}>{c.open + c.scheduled} left</Text>
+            </Text>
+          ) : null}
         </View>
         {c.total ? (
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ fontSize: 20, fontWeight: '700', color: pct >= 75 ? colors.ok : pct >= 40 ? colors.warn : colors.danger }}>{pct}%</Text>
-            <Text style={{ fontSize: 11.5, color: colors.muted }}>solved</Text>
+            <Text style={{ fontSize: 11.5, color: colors.muted }}>completed</Text>
           </View>
         ) : onPress ? <Icon name="chevron-forward" size={18} color={colors.borderStrong} /> : null}
       </View>
@@ -53,7 +62,7 @@ export function StatusCard({ title, subtitle, c, onPress }: { title: string; sub
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
         <Legend n={c.open} label="To call" color={colors.danger} />
         <Legend n={c.scheduled} label="Booked" color="#D9A21B" />
-        <Legend n={c.resolved} label="Solved" color={colors.ok} />
+        <Legend n={c.resolved} label="Completed" color={colors.ok} />
       </View>
       {c.waiting_long ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, backgroundColor: colors.dangerLight, padding: 8, borderRadius: 8 }}>
@@ -105,8 +114,14 @@ export function CollegeStatusScreen({ navigation }: any) {
 
 /** Programs within a college (admin), or the assistant admin's own program. */
 export function ProgramStatusScreen({ route, navigation }: any) {
+  const { user } = useAuth();
   const collegeId = route.params?.collegeId;
   const load = useLoad(() => api.get<ProgramStatus[]>(`/reports/programs${collegeId ? `?college_id=${collegeId}` : ''}`), [collegeId]);
+  const advisors = useLoad(
+    () => user?.role === 'admin' && collegeId ? api.get<AdvisorStatus[]>(`/reports/advisors?college_id=${collegeId}`) : Promise.resolve([]),
+    [collegeId, user?.role],
+  );
+  if (user?.role === 'admin') return <CollegeProgramsView load={load} advisors={advisors} />;
   return (
     <List load={load} totalTitle={route.params?.collegeName ? `All programs` : undefined} empty="No programs in this college."
       render={(p) => (
@@ -114,6 +129,37 @@ export function ProgramStatusScreen({ route, navigation }: any) {
           subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} c={p}
           onPress={() => navigation.navigate('AdvisorStatus', { programId: p.id, programName: `${p.code}  ·  ${p.name}` })} />
       )} />
+  );
+}
+
+/** Chairman: each program of a college, and under it every faculty advisor's completed and remaining advising. */
+function CollegeProgramsView({ load, advisors }: {
+  load: ReturnType<typeof useLoad<ProgramStatus[]>>; advisors: ReturnType<typeof useLoad<AdvisorStatus[]>>;
+}) {
+  if (!load.data) return load.error ? <View style={{ padding: 16 }}><ErrorText text={load.error} /></View> : <Loading />;
+  const reload = () => { load.reload(); advisors.reload(); };
+  return (
+    <ScrollView style={styles.screenBg} contentContainerStyle={styles.screenContent}
+      refreshControl={<RefreshControl refreshing={load.loading || advisors.loading} onRefresh={reload} />}>
+      <ErrorText text={advisors.error} />
+      {load.data.length > 1 ? <StatusCard title="All programs" c={sum(load.data)} /> : null}
+      {load.data.length === 0 ? <Empty text="No programs in this college." /> : null}
+      {load.data.map((p) => {
+        const rows = (advisors.data || []).filter((a) => a.program_id === p.id);
+        return (
+          <View key={p.id} style={{ marginTop: 8 }}>
+            <SectionTitle>{`${p.code}  ·  ${p.name}`}</SectionTitle>
+            <StatusCard title="Whole program" c={p}
+              subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} />
+            {rows.map((a) => (
+              <StatusCard key={a.id ?? 'none'} title={a.name} c={a}
+                subtitle={a.oldest_open ? `Oldest waiting since ${formatDate(a.oldest_open)}` : undefined} />
+            ))}
+            {advisors.data && !rows.length ? <Text style={[styles.sub, { marginLeft: 4 }]}>No faculty advisors with students in this program yet.</Text> : null}
+          </View>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -127,7 +173,7 @@ export function AdvisorStatusScreen({ route, navigation }: any) {
       render={(a) => (
         <StatusCard key={a.id ?? 'none'} title={a.name}
           subtitle={a.oldest_open ? `Oldest waiting since ${formatDate(a.oldest_open)}` : undefined} c={a}
-          onPress={a.total ? () => navigation.navigate('CaseList', {
+          onPress={a.total && user?.role !== 'admin' ? () => navigation.navigate('CaseList', {
             title: a.name, program_id: programId, advisor_id: a.id ?? 'none',
           }) : undefined} />
       )} />

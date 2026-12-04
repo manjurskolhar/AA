@@ -52,7 +52,7 @@ export function MoreScreen({ navigation }: any) {
         <>
           <SectionTitle>Reports</SectionTitle>
           <Menu items={[
-            { title: 'Colleges and programs status', sub: 'Concerns waiting, booked and solved', icon: 'stats-chart', onPress: go('CollegeStatus') },
+            { title: 'Advising progress', sub: 'Completed and left, by college, program and faculty', icon: 'stats-chart', onPress: go('CollegeStatus') },
           ]} />
           <SectionTitle>Administration</SectionTitle>
           <Menu items={[

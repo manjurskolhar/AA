@@ -114,11 +114,24 @@ describe('who sees which students', () => {
     const cs = (await api.call('GET', '/api/students', { token: T.sara })).body;
     assert.ok(cs.length > 0 && cs.every((s) => s.program_code === 'CS'));
     assert.equal((await api.call('GET', '/api/students', { token: T.omar })).body.length, 0);
-    const khalid = byNo((await api.call('GET', '/api/students', { token: T.chair })).body, '441000103'); // IS program
+    const khalid = byNo((await api.call('GET', '/api/students/lookup?q=441000103', { token: T.yusuf })).body, '441000103'); // IS program
     assert.equal((await api.call('GET', `/api/students/${khalid.id}`, { token: T.sara })).status, 404);
   });
-  it('the chairman sees every student', async () => {
-    assert.equal((await api.call('GET', '/api/students', { token: T.chair })).body.length, 4);
+  it('the chairman sees no student records, concerns, appointments or courses, and cannot add students', async () => {
+    const s = byNo((await api.call('GET', '/api/students', { token: T.faisal })).body, '441000101');
+    for (const [method, path] of [['GET', '/api/students'], ['GET', `/api/students/${s.id}`], ['GET', '/api/students/lookup?q=4410'],
+      ['GET', '/api/cases'], ['GET', '/api/appointments'], ['GET', '/api/courses'], ['DELETE', `/api/students/${s.id}`]]) {
+      const r = await api.call(method, path, { token: T.chair });
+      assert.equal(r.status, 403, `${method} ${path}`);
+      assert.equal(r.body.name, undefined);
+    }
+    const add = await api.call('POST', '/api/students', { token: T.chair, body: { student_no: '441000299', name: 'X', program_id: P.CS.id, faculty_id: U.faisal.id } });
+    assert.equal(add.status, 403);
+    const up = await api.upload('/api/students/upload', T.chair, 'list.csv', 'Student ID,Name,Program\n441000298,Y,CS\n', { faculty_id: U.faisal.id });
+    assert.equal(up.status, 403);
+    assert.equal((await api.call('GET', '/api/students/lookup?q=44100029', { token: T.yusuf })).body.length, 0);
+    const d = (await api.call('GET', '/api/dashboard', { token: T.chair })).body;
+    assert.equal(d.stats.students, 4);
   });
   it('the university-wide lookup gives teachers names and IDs but no contact details', async () => {
     const r = await api.call('GET', '/api/students/lookup?q=4410001', { token: T.yusuf });
@@ -136,7 +149,6 @@ describe('who sees which students', () => {
       assert.equal(r.status, 200, q);
       assert.ok(r.body.every((s) => s.faculty_id === U.huda.id), q);
     }
-    assert.equal((await api.call('GET', '/api/students', { token: T.chair })).body.length, 4);
   });
   it('opening a student record is written to the activity log', async () => {
     const s = byNo((await api.call('GET', '/api/students', { token: T.faisal })).body, '441000102');
@@ -165,10 +177,10 @@ describe('changing a student', () => {
     assert.ok((await api.call('GET', '/api/students', { token: T.huda })).body.some((x) => x.id === s.id));
     assert.ok(!(await api.call('GET', '/api/students', { token: T.faisal })).body.some((x) => x.id === s.id));
   });
-  it('the chairman cannot assign a student to an advisor in another college', async () => {
-    const s = byNo((await api.call('GET', '/api/students', { token: T.chair })).body, '441000101');
-    const r = await api.call('PUT', `/api/students/${s.id}`, { token: T.chair, body: { faculty_id: U.yusuf.id } });
-    assert.equal(r.status, 400);
+  it('the chairman cannot change or reassign a student', async () => {
+    const s = byNo((await api.call('GET', '/api/students', { token: T.faisal })).body, '441000101');
+    assert.equal((await api.call('PUT', `/api/students/${s.id}`, { token: T.chair, body: { faculty_id: U.huda.id } })).status, 403);
+    assert.equal((await api.call('GET', `/api/students/${s.id}`, { token: T.faisal })).body.faculty_id, U.faisal.id);
   });
   it('adding a student checks program, college and duplicates', async () => {
     const add = (token, body) => api.call('POST', '/api/students', { token, body });
@@ -177,7 +189,7 @@ describe('changing a student', () => {
     assert.equal((await add(T.faisal, { student_no: '441000202', name: 'Wrong College', program_id: P.EE.id })).status, 400);
     assert.equal((await add(T.faisal, { student_no: '441000203', program_id: P.CS.id })).status, 400);
     assert.equal((await add(T.sara, { student_no: '441000204', name: 'Not CS', program_id: P.IS.id, faculty_id: U.faisal.id })).status, 403);
-    assert.equal((await add(T.chair, { student_no: '441000205', name: 'No Advisor', program_id: P.CS.id })).status, 400);
+    assert.equal((await add(T.omar, { student_no: '441000205', name: 'No Advisor', program_id: P.CS.id })).status, 400);
   });
 });
 

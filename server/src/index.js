@@ -243,6 +243,11 @@ app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
 }));
 
+// The Advising Unit chairman follows advising progress in the reports only: no student records, concerns,
+// appointments or course rosters, and does not add students.
+app.use(['/api/students', '/api/cases', '/api/appointments', '/api/courses'], (req, _res, next) =>
+  next(req.user.role === 'admin' ? new HttpError(403, 'The Advising Unit chairman sees advising progress by college, program and faculty, not student records') : undefined));
+
 // ---------- Students ----------
 const STUDENT_SELECT = `
   SELECT s.*, p.name AS program_name, p.code AS program_code, c.name AS college_name, c.id AS college_id,
@@ -869,17 +874,22 @@ app.get('/api/reports/programs', allow('admin', 'assistant'), h((req, res) => {
 }));
 
 app.get('/api/reports/advisors', allow('admin', 'assistant'), h((req, res) => {
+  // Chairman: every program of a college at once (college_id), or one program. Assistant: their own program.
+  const collegeId = req.user.role === 'admin' ? Number(req.query.college_id) : 0;
   const programId = req.user.role === 'assistant' ? req.user.program_id : Number(req.query.program_id);
-  if (!programId) throw new HttpError(400, 'Choose a program');
+  if (!collegeId && !programId) throw new HttpError(400, 'Choose a program');
   const rows = db.prepare(`
-    SELECT s.faculty_id AS id, COALESCE(f.name, 'No advisor assigned') AS name, f.email, f.phone, ${COUNTS},
+    SELECT s.faculty_id AS id, COALESCE(f.name, 'No advisor assigned') AS name, f.email, f.phone,
+           s.program_id, p.code AS program_code, p.name AS program_name, ${COUNTS},
            MIN(CASE WHEN k.status = 'open' THEN k.created_at END) AS oldest_open
       FROM students s
+      JOIN programs p ON p.id = s.program_id
       LEFT JOIN users f ON f.id = s.faculty_id
       LEFT JOIN cases k ON k.student_id = s.id
-     WHERE s.program_id = ?
-     GROUP BY s.faculty_id
-     ORDER BY (COALESCE(SUM(k.status = 'open'), 0) + COALESCE(SUM(k.status = 'scheduled'), 0)) DESC, name`).all(programId);
+     WHERE ${collegeId ? 'p.college_id = ?' : 's.program_id = ?'}
+     GROUP BY s.program_id, s.faculty_id
+     ORDER BY p.name, (COALESCE(SUM(k.status = 'open'), 0) + COALESCE(SUM(k.status = 'scheduled'), 0)) DESC, name`)
+    .all(collegeId || programId);
   res.json(rows);
 }));
 

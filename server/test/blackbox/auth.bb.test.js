@@ -95,7 +95,7 @@ describe('first administrator (Chairman, Academic Advising Unit)', () => {
     const r = await api.call('POST', '/api/me/password', { token, body: { current_password: ADMIN_PASSWORD, new_password: 'Advising2026x' } });
     assert.equal(r.status, 200);
     assert.equal(r.body.user.must_change_password, false);
-    assert.equal((await api.call('GET', '/api/students', { token: r.body.token })).status, 200);
+    assert.equal((await api.call('GET', '/api/dashboard', { token: r.body.token })).status, 200);
     const old = await api.call('GET', '/api/me', { token });
     assert.equal(old.status, 401);
     assert.match(old.body.error, /signed out/);

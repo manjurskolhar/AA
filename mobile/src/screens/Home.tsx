@@ -50,7 +50,8 @@ export default function HomeScreen({ navigation }: any) {
   const frame = useFrame();
   const bottom = useBottomSpace();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
-  const upcoming = useLoad(() => api.get<Appointment[]>('/appointments?upcoming=1'));
+  const chairman = user?.role === 'admin';
+  const upcoming = useLoad(() => chairman ? Promise.resolve([] as Appointment[]) : api.get<Appointment[]>('/appointments?upcoming=1'), [chairman]);
   // Chairman: status per college. Assistant admin: status per faculty advisor in their program.
   const status = useLoad<(StatusCounts & { id: number | null; name: string; programs?: number })[]>(
     () => user?.role === 'admin' ? api.get('/reports/colleges')
@@ -92,7 +93,18 @@ export default function HomeScreen({ navigation }: any) {
 
       <View style={[styles.screenContent, frame, { marginTop: -48, paddingTop: 0 }]}>
         <ErrorText text={dash.error} />
-        {s ? (
+        {s && chairman ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            <Stat label="Concerns raised" value={s.open_cases + s.scheduled_cases + s.resolved_cases} icon="flag" tone={[colors.primaryLight, colors.primary]}
+              onPress={() => goTab('ProgressTab')} />
+            <Stat label="Advising completed" value={s.resolved_cases} icon="checkmark-done" tone={[colors.okLight, colors.ok]}
+              onPress={() => goTab('ProgressTab')} />
+            <Stat label="Booked" value={s.scheduled_cases} icon="calendar" tone={[colors.warnLight, colors.warn]}
+              onPress={() => goTab('ProgressTab')} />
+            <Stat label="Awaiting a call" value={s.open_cases} icon="call" tone={[colors.dangerLight, colors.danger]}
+              onPress={() => goTab('ProgressTab')} />
+          </View>
+        ) : s ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             <Stat label={user?.role === 'faculty' ? 'My advisees' : 'Students'} value={s.students} icon="people"
               tone={[colors.primaryLight, colors.primary]} onPress={() => goTab('StudentsTab')} />
@@ -124,10 +136,12 @@ export default function HomeScreen({ navigation }: any) {
           </>
         ) : null}
 
-        <SectionTitle right={upcoming.data?.length ? <LinkText title="All" onPress={() => goTab('AppointmentsTab')} /> : undefined}>
-          Upcoming appointments
-        </SectionTitle>
-        {upcoming.data?.length === 0 ? (
+        {!chairman ? (
+          <SectionTitle right={upcoming.data?.length ? <LinkText title="All" onPress={() => goTab('AppointmentsTab')} /> : undefined}>
+            Upcoming appointments
+          </SectionTitle>
+        ) : null}
+        {!chairman && upcoming.data?.length === 0 ? (
           <View style={styles.card}><Empty icon="calendar-clear-outline" text="No appointments booked. Booked sessions will appear here." /></View>
         ) : null}
         {upcoming.data?.slice(0, 4).map((a) => (
@@ -138,7 +152,7 @@ export default function HomeScreen({ navigation }: any) {
         {status.data?.length ? (
           <>
             <SectionTitle right={
-              <LinkText title="Details" onPress={() => navigation.navigate(user?.role === 'admin' ? 'CollegeStatus' : 'AdvisorStatus')} />
+              <LinkText title="Details" onPress={() => user?.role === 'admin' ? goTab('ProgressTab') : navigation.navigate('AdvisorStatus')} />
             }>
               {user?.role === 'admin' ? 'Status by college' : 'Status by faculty advisor'}
             </SectionTitle>

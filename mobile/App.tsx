@@ -31,6 +31,7 @@ const ICONS: Record<string, [IconName, IconName]> = {
   CasesTab: ['flag-outline', 'flag'],
   AppointmentsTab: ['calendar-outline', 'calendar'],
   MoreTab: ['settings-outline', 'settings'],
+  ProgressTab: ['stats-chart', 'stats-chart'],
 };
 
 // Navigation bars in each platform's current style: iOS 26 bars blend into the page (no divider) with a bold
@@ -143,11 +144,18 @@ function Tabs() {
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home', headerShown: false }} />
-      <Tab.Screen name="StudentsTab" component={StudentsScreen}
-        options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students', tabBarLabel: user?.role === 'faculty' ? 'Advisees' : 'Students' }} />
-      {user?.role === 'faculty' ? <Tab.Screen name="CoursesTab" component={CoursesScreen} options={{ title: 'My courses', tabBarLabel: 'Courses' }} /> : null}
-      <Tab.Screen name="CasesTab" component={CasesScreen} options={{ title: 'Concerns' }} />
-      <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments', tabBarLabel: 'Schedule' }} />
+      {/* The chairman follows advising progress only: no student, concern or appointment lists. */}
+      {user?.role === 'admin' ? (
+        <Tab.Screen name="ProgressTab" component={CollegeStatusScreen} options={{ title: 'Advising progress', tabBarLabel: 'Progress' }} />
+      ) : (
+        <>
+          <Tab.Screen name="StudentsTab" component={StudentsScreen}
+            options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students', tabBarLabel: user?.role === 'faculty' ? 'Advisees' : 'Students' }} />
+          {user?.role === 'faculty' ? <Tab.Screen name="CoursesTab" component={CoursesScreen} options={{ title: 'My courses', tabBarLabel: 'Courses' }} /> : null}
+          <Tab.Screen name="CasesTab" component={CasesScreen} options={{ title: 'Concerns' }} />
+          <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments', tabBarLabel: 'Schedule' }} />
+        </>
+      )}
       {/* Faculty reach their profile from the Home header instead, to keep five tabs. */}
       {user?.role !== 'faculty' ? <Tab.Screen name="MoreTab" component={MoreScreen} options={{ title: 'Manage' }} /> : null}
     </Tab.Navigator>

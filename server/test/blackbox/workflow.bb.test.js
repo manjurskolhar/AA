@@ -17,7 +17,7 @@ before(async () => {
     yusuf: await api.tokenFor('yusuf@university.edu'),
   };
   U = Object.fromEntries((await api.call('GET', '/api/users', { token: T.chair })).body.map((u) => [u.email.split('@')[0], u]));
-  S = Object.fromEntries((await api.call('GET', '/api/students', { token: T.chair })).body.map((s) => [s.student_no, s]));
+  S = Object.fromEntries((await api.call('GET', '/api/students/lookup?q=4410', { token: T.yusuf })).body.map((s) => [s.student_no, s]));
 });
 after(() => srv.stop());
 
@@ -52,7 +52,7 @@ describe('courses', () => {
     assert.equal(r.body.already, 1);
     assert.equal(r.body.created, 1);
     assert.equal(r.body.skipped, 2);
-    const fresh = (await api.call('GET', '/api/students/lookup?q=441000901', { token: T.chair })).body[0];
+    const fresh = (await api.call('GET', '/api/students/lookup?q=441000901', { token: T.yusuf })).body[0];
     assert.equal(fresh.faculty_id, null);
   });
   it("another teacher cannot see or change someone else's course", async () => {
@@ -115,8 +115,8 @@ describe('a course teacher raises a concern and the advisor handles it', () => {
     for (const token of [T.chair, T.sara]) {
       const r = await api.call('POST', '/api/appointments', { token, body });
       assert.equal(r.status, 403, JSON.stringify(r.body));
-      assert.match(r.body.error, /advisor/);
     }
+    assert.match((await api.call('POST', '/api/appointments', { token: T.sara, body })).body.error, /advisor/);
     assert.equal((await api.call('GET', `/api/cases/${caseId}`, { token: T.faisal })).body.status, 'open');
   });
   it('booking an appointment marks the concern as booked, for the teacher too', async () => {
@@ -196,8 +196,8 @@ describe('status for the chairman and assistant admins', () => {
     const colleges = (await api.call('GET', '/api/reports/colleges', { token: T.chair })).body;
     assert.equal(colleges.length, 2);
     for (const c of colleges) assert.equal(c.total, c.open + c.scheduled + c.resolved, c.name);
-    const all = (await api.call('GET', '/api/cases', { token: T.chair })).body;
-    assert.equal(sum(colleges, 'total'), all.length);
+    const d = (await api.call('GET', '/api/dashboard', { token: T.chair })).body.stats;
+    assert.equal(sum(colleges, 'total'), d.open_cases + d.scheduled_cases + d.resolved_cases);
   });
   it('the chairman sees each program in a college', async () => {
     const ccis = (await api.call('GET', '/api/reports/colleges', { token: T.chair })).body.find((c) => !c.name.includes('Engineering'));
@@ -219,8 +219,22 @@ describe('status for the chairman and assistant admins', () => {
     const advisors = (await api.call('GET', '/api/reports/advisors', { token: T.sara })).body;
     assert.ok(advisors.find((a) => a.name === 'Dr. Faisal Noor').resolved >= 1);
   });
-  it('reports need a program for the chairman', async () => {
+  it('reports need a program or college for the chairman', async () => {
     assert.equal((await api.call('GET', '/api/reports/advisors', { token: T.chair })).status, 400);
+  });
+  it('the chairman sees every faculty advisor by program within a college: completed and left', async () => {
+    const ccis = (await api.call('GET', '/api/reports/colleges', { token: T.chair })).body.find((c) => !c.name.includes('Engineering'));
+    const rows = (await api.call('GET', `/api/reports/advisors?college_id=${ccis.id}`, { token: T.chair })).body;
+    assert.ok(rows.length > 0);
+    assert.ok(rows.every((r) => ['CS', 'IS'].includes(r.program_code)));
+    assert.equal(sum(rows, 'total'), ccis.total);
+    const programs = (await api.call('GET', `/api/reports/programs?college_id=${ccis.id}`, { token: T.chair })).body;
+    for (const p of programs) assert.equal(sum(rows.filter((r) => r.program_id === p.id), 'total'), p.total, p.code);
+    assert.ok(rows.some((r) => r.name === 'Dr. Faisal Noor' && r.resolved >= 1));
+    for (const r of rows) assert.equal(r.student_name, undefined);
+    // An assistant admin cannot widen their report to the whole college.
+    const sara = (await api.call('GET', `/api/reports/advisors?college_id=${ccis.id}`, { token: T.sara })).body;
+    assert.ok(sara.every((r) => r.program_code === 'CS'));
   });
   it('home screen numbers match the lists', async () => {
     const d = (await api.call('GET', '/api/dashboard', { token: T.faisal })).body;
