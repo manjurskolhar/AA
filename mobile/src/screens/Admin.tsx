@@ -7,7 +7,8 @@ import {
   useLoad,
 } from '../ui';
 
-const ROLE_LABEL: Record<Role, string> = { admin: 'Administrator', assistant: 'Assistant Admin', faculty: 'Faculty' };
+const ROLE_LABEL: Record<Role, string> = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Admin', faculty: 'Faculty' };
+const ADD_LABEL: Record<Role, string> = { admin: 'Advising Unit account', assistant: 'assistant admin', faculty: 'faculty' };
 
 export function MoreScreen({ navigation }: any) {
   const { user, signOut } = useAuth();
@@ -27,7 +28,7 @@ export function MoreScreen({ navigation }: any) {
           {item('Colleges and programs', 'Set up the colleges and the programs under them', 'Colleges')}
           {item('Assistant administrators', 'One per program, under each college', 'Users', { role: 'assistant' })}
           {item('Faculty', 'Advisors and course teachers', 'Users', { role: 'faculty' })}
-          {item('Administrators', 'People with full access', 'Users', { role: 'admin' })}
+          {item('Academic Advising Unit', 'The chairman and anyone else with access to the whole university', 'Users', { role: 'admin' })}
           <SectionTitle>Security</SectionTitle>
           {item('Activity log', 'Who signed in, opened or changed student records', 'Audit')}
         </>
@@ -63,7 +64,7 @@ export function UsersScreen({ route, navigation }: any) {
   const list = useLoad(() => api.get<User[]>(`/users?role=${role}`), [role]);
   return (
     <Screen>
-      <Button title={`+ Add ${ROLE_LABEL[role].toLowerCase()}`} onPress={() => navigation.navigate('UserForm', { role })} />
+      <Button title={`+ Add ${ADD_LABEL[role]}`} onPress={() => navigation.navigate('UserForm', { role })} />
       <ErrorText text={list.error} />
       {list.data?.length === 0 ? <Empty text="Nobody here yet." /> : null}
       {list.data?.map((u) => (

@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { Button, Card, Empty, ErrorText, SectionTitle, colors, formatDateTime, humanize, styles, useLoad } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
-const ROLE_LABEL = { admin: 'Administrator', assistant: 'Assistant Administrator', faculty: 'Faculty' };
+const ROLE_LABEL = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Administrator', faculty: 'Faculty' };
 
 function Stat({ label, value, tone, onPress }: { label: string; value: number; tone?: string; onPress?: () => void }) {
   return (

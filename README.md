@@ -8,7 +8,7 @@ raise a concern, call the student, book a counselling appointment, and record th
 
 | Role | Belongs to | Can do |
 |---|---|---|
-| **Administrator** | whole university | Set up colleges and programs, create assistant admins and faculty, see every student, concern and appointment, change a student's advisor |
+| **Chairman, Academic Advising Unit** (administrator) | whole university | Set up colleges and programs, create assistant admins and faculty, see every student, concern and appointment, change a student's advisor |
 | **Assistant Administrator** | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
 | **Faculty** | one college | Acts in two ways (below) |
 
@@ -24,7 +24,7 @@ A faculty member is both:
   not the student's contact details or the advisor's notes. A student can also be found by ID or name without a course.
 
 A student on a course list who is not in the system yet is added if the sheet has Name and Program columns; they show as
-**No advisor** until their advisor uploads them, so administrators can spot them in the status reports.
+**No advisor** until their advisor uploads them, so the Advising Unit chairman and assistant administrators can spot them in the status reports.
 
 Students are not app users. Each student belongs to a program and has one advisor.
 
@@ -40,7 +40,7 @@ Students are not app users. Each student belongs to a program and has one adviso
 
 ### Status reports
 
-- **Administrator:** Home shows status by college. Tap a college to see each program in it, then a program to see each advisor.
+- **Chairman, Academic Advising Unit:** Home shows status by college. Tap a college to see each program in it, then a program to see each advisor.
 - **Assistant administrator:** Home shows status for each faculty advisor in their program.
 - Each card shows students, concerns, **To call** (waiting), **Booked** (appointment set), **Solved**, a percent-solved bar,
   and how many concerns have waited more than 7 days with no action. Tap an advisor to open their concerns.
@@ -79,9 +79,22 @@ npx expo start
 
 ### Accounts
 
-- The first administrator is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
+- The first administrator account (for the Chairman of the Academic Advising Unit) is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
   (default in `server/src/seed.js`). The app makes them choose a new password at first sign-in.
 - `npm run seed` adds demo accounts (assistant admins and faculty listed in `server/src/seed.js`, password `DEMO_PASSWORD` there).
+
+## Tests
+
+```bash
+cd server
+npm test               # all tests (about 4 seconds)
+npm run test:unit      # unit tests: password rules, lockout, rate limits, headers, Excel reading, sign-in tokens, encrypted backups
+npm run test:blackbox  # black-box tests: start a real server on a fresh demo database and use only the HTTP API
+```
+
+The black-box tests cover sign-in and lockout, forced password changes, what each role may see and change,
+advisee and course-list uploads, raising concerns (single and bulk), calls, appointments, solved/open status,
+the status reports, and the activity log. They never touch `server/data`.
 
 ## Protecting student data
 
@@ -97,7 +110,7 @@ Treat it as confidential.
 | Forced password change | New accounts, reset passwords and the first administrator must choose their own password before anything else works. |
 | Lockout | 5 wrong passwords lock the account for 15 minutes; sign-in is also limited to 20 tries a minute per address. |
 | Sign out everywhere | Changing or resetting a password, or deactivating an account, ends that person's sign-ins on every device. |
-| Activity log | Manage > Activity log (administrators only) shows who signed in, failed to sign in, opened or changed a student, raised or updated a concern, uploaded a list, and from which address. |
+| Activity log | Manage > Activity log (Advising Unit chairman only) shows who signed in, failed to sign in, opened or changed a student, raised or updated a concern, uploaded a list, and from which address. |
 | No caching | API responses are sent with `no-store`, plus standard browser security headers. |
 | Locked-down files | `server/data` is readable only by the account running the server; deleted records are overwritten in the database file. |
 | Encrypted backups | `npm run backup` writes an AES-256-GCM encrypted copy; `npm run restore` decrypts one to a separate file. |
@@ -148,6 +161,7 @@ server/src/excel.js     Excel/CSV parsing and template
 server/src/seed.js      first admin + demo data
 server/src/security.js  headers, rate limits, lockout, password rules, activity log
 server/src/backup.js    encrypted backup; restore.js decrypts one
+server/test/            unit/ and blackbox/ tests (node --test)
 deploy/                 Caddy (HTTPS), systemd service, daily backup timer, settings template, DEPLOY.md
 mobile/App.tsx          navigation (tabs per role)
 mobile/src/screens/     Login, Home, Students (+ upload), Cases (concerns), Appointments, Admin

@@ -91,7 +91,8 @@ Open `https://your-domain`. The sign-in page should load with a padlock in the a
 
 ## 7. First sign-in and setting up people
 
-1. Sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The app asks you to choose a new password first.
+1. The Chairman of the Academic Advising Unit signs in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+   The app asks you to choose a new password first.
    After that, delete `ADMIN_PASSWORD` from the settings file. It is only used on the very first start.
 2. **Manage > Colleges and programs:** add each college and the programs under it.
 3. **Manage > Assistant administrators > + Add assistant admin:** choose the college, then the program.

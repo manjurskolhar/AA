@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --no-warnings --test \"test/unit/*.test.js\" \"test/blackbox/*.test.js\"",
+    "test:unit": "node --no-warnings --test \"test/unit/*.test.js\"",
+    "test:blackbox": "node --no-warnings --test \"test/blackbox/*.test.js\"",
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",

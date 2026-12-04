@@ -223,22 +223,23 @@ app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
   }
   if (target.id === req.user.id && req.body.active === false) throw new HttpError(400, 'You cannot deactivate yourself');
   const b = req.body;
-  db.prepare(`UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), active = COALESCE(?, active)
-               WHERE id = ?`)
-    .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
   if (b.password) {
     const problem = passwordProblem(b.password, target.email);
     if (problem) throw new HttpError(400, problem);
-    db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1 WHERE id = ?')
-      .run(bcrypt.hashSync(String(b.password), 10), target.id);
-    audit(req, 'password_reset', 'user', target.id, target.email);
   }
-  if (b.active === false && target.active) {
-    db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(target.id);
-    audit(req, 'user_deactivated', 'user', target.id, target.email);
-  } else if (b.active === true && !target.active) {
-    audit(req, 'user_reactivated', 'user', target.id, target.email);
-  }
+  tx(() => {
+    db.prepare(`UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), active = COALESCE(?, active)
+                 WHERE id = ?`)
+      .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
+    if (b.password) {
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1 WHERE id = ?')
+        .run(bcrypt.hashSync(String(b.password), 10), target.id);
+    }
+    if (b.active === false && target.active) db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(target.id);
+  });
+  if (b.password) audit(req, 'password_reset', 'user', target.id, target.email);
+  if (b.active === false && target.active) audit(req, 'user_deactivated', 'user', target.id, target.email);
+  else if (b.active === true && !target.active) audit(req, 'user_reactivated', 'user', target.id, target.email);
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
 }));
 
@@ -343,7 +344,7 @@ app.put('/api/students/:id', h((req, res) => {
   const b = req.body;
   let facultyId = s.faculty_id;
   if (b.faculty_id && Number(b.faculty_id) !== s.faculty_id) {
-    if (req.user.role === 'faculty') throw new HttpError(403, 'Only administrators can reassign students');
+    if (req.user.role === 'faculty') throw new HttpError(403, 'Only the Advising Unit chairman or the program assistant administrator can reassign students');
     const f = facultyFor(req.user, b.faculty_id);
     if (f.college_id !== s.college_id) throw new HttpError(400, "Faculty must be in the student's college");
     facultyId = f.id;
@@ -402,7 +403,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
 
       const existing = findStudent.get(no);
       if (existing && existing.faculty_id && existing.faculty_id !== faculty.id) {
-        fail('Already assigned to another faculty member (ask an administrator to reassign)');
+        fail('Already assigned to another faculty member (ask the program assistant administrator or the Advising Unit chairman to reassign)');
         continue;
       }
       if (dryRun) { existing ? summary.updated++ : summary.created++; continue; }

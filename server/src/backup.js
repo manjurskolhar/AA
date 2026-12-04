@@ -24,7 +24,7 @@ function main() {
   const pass = requirePassphrase();
   const dir = process.env.BACKUP_DIR || path.join(dataDir, 'backups');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const snapshot = path.join(dataDir, `.snapshot-${process.pid}.db`);
 
   // VACUUM INTO gives a consistent copy even while the server is running.
