@@ -14,7 +14,7 @@ import { CaseDetailScreen, CasesScreen, RaiseCaseScreen, ScheduleAppointmentScre
 import { AppointmentDetailScreen, AppointmentsScreen } from './src/screens/Appointments';
 import { CourseDetailScreen, CourseFormScreen, CoursesScreen, RosterUploadScreen } from './src/screens/Courses';
 import { AdvisorStatusScreen, CollegeStatusScreen, ProgramStatusScreen } from './src/screens/Status';
-import { ChangePasswordScreen, CollegesScreen, MoreScreen, UserFormScreen, UsersScreen } from './src/screens/Admin';
+import { AuditScreen, ChangePasswordScreen, CollegesScreen, MoreScreen, UserFormScreen, UsersScreen } from './src/screens/Admin';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -49,6 +49,9 @@ function Root() {
     <Stack.Navigator screenOptions={{ headerTintColor: colors.primary, headerBackTitle: 'Back' }}>
       {!user ? (
         <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+      ) : user.must_change_password ? (
+        <Stack.Screen name="ForcePassword" component={ChangePasswordScreen} initialParams={{ forced: true }}
+          options={{ title: 'Set your password', headerBackVisible: false }} />
       ) : (
         <>
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
@@ -72,6 +75,7 @@ function Root() {
           <Stack.Screen name="CourseDetail" component={CourseDetailScreen} options={({ route }: any) => ({ title: route.params?.title || 'Course' })} />
           <Stack.Screen name="RosterUpload" component={RosterUploadScreen} options={{ title: 'Course student list' }} />
           <Stack.Screen name="Profile" component={MoreScreen} options={{ title: 'Profile' }} />
+          <Stack.Screen name="Audit" component={AuditScreen} options={{ title: 'Activity log' }} />
           <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Change password' }} />
         </>
       )}

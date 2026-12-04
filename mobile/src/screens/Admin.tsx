@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
-import { api, College, Program, Role, User } from '../api';
+import { api, AuditEntry, College, Program, Role, User } from '../api';
 import { useAuth } from '../auth';
 import {
-  Badge, Button, Card, Choice, Empty, ErrorText, Field, Row, Screen, SectionTitle, colors, confirm, notify, styles, useLoad,
+  Badge, Button, Card, Choice, Empty, ErrorText, Field, Row, Screen, SectionTitle, colors, confirm, formatDateTime, notify, styles,
+  useLoad,
 } from '../ui';
 
 const ROLE_LABEL: Record<Role, string> = { admin: 'Administrator', assistant: 'Assistant Admin', faculty: 'Faculty' };
@@ -27,6 +28,8 @@ export function MoreScreen({ navigation }: any) {
           {item('Assistant administrators', 'One per program, under each college', 'Users', { role: 'assistant' })}
           {item('Faculty', 'Advisors and course teachers', 'Users', { role: 'faculty' })}
           {item('Administrators', 'People with full access', 'Users', { role: 'admin' })}
+          <SectionTitle>Security</SectionTitle>
+          {item('Activity log', 'Who signed in, opened or changed student records', 'Audit')}
         </>
       ) : null}
       {user?.role === 'assistant' ? (
@@ -102,7 +105,7 @@ export function UserFormScreen({ route, navigation }: any) {
         await api.put(`/users/${existing.id}`, { name: f.name, phone: f.phone, active, password: f.password || undefined });
       } else {
         await api.post('/users', { ...f, role, college_id: collegeId, program_id: programId });
-        notify('Account created', `Share the email and password with ${f.name}. They can change the password after signing in.`);
+        notify('Account created', `Give ${f.name} the email and temporary password privately (not in a group chat). They must change it at first sign-in.`);
       }
       navigation.goBack();
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
@@ -119,7 +122,8 @@ export function UserFormScreen({ route, navigation }: any) {
       <Field label="Email *" value={f.email} onChangeText={set('email')} editable={!existing} autoCapitalize="none" keyboardType="email-address" />
       <Field label="Phone" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
       <Field label={existing ? 'New password (leave empty to keep)' : 'Temporary password *'} value={f.password}
-        onChangeText={set('password')} secureTextEntry hint="At least 8 characters" />
+        onChangeText={set('password')} secureTextEntry
+        hint="At least 8 characters with letters and numbers. They must choose their own password at first sign-in." />
 
       {!existing && me?.role === 'admin' && role !== 'admin' ? (
         <>
@@ -207,26 +211,83 @@ export function CollegesScreen() {
   );
 }
 
-export function ChangePasswordScreen({ navigation }: any) {
+export function ChangePasswordScreen({ navigation, route }: any) {
+  const { user, setSession, signOut } = useAuth();
+  const forced = !!route?.params?.forced || !!user?.must_change_password;
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mismatch = !!again && next !== again;
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/me/password', { current_password: cur, new_password: next });
-      notify('Password changed');
-      navigation.goBack();
+      const r = await api.post<{ token: string; user: User }>('/me/password', { current_password: cur, new_password: next });
+      await setSession(r.token, r.user);
+      notify('Password changed', 'You have been signed out on your other devices.');
+      if (!forced) navigation.goBack();
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
   return (
     <Screen>
+      {forced ? (
+        <Card style={{ backgroundColor: colors.warnLight, borderColor: colors.warnLight }}>
+          <Text style={[styles.title, { color: colors.warn }]}>Choose your own password</Text>
+          <Text style={[styles.sub, { color: colors.warn }]}>
+            Your account has a temporary password. Set a new one to protect student records before you continue.
+          </Text>
+        </Card>
+      ) : null}
       <ErrorText text={error} />
-      <Field label="Current password" value={cur} onChangeText={setCur} secureTextEntry />
-      <Field label="New password" value={next} onChangeText={setNext} secureTextEntry hint="At least 8 characters" />
-      <Button title="Change password" onPress={save} loading={busy} disabled={!cur || next.length < 8} />
+      <Field label={forced ? 'Temporary password' : 'Current password'} value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />
+      <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password"
+        hint="At least 8 characters, with letters and numbers. Do not reuse a password from another site." />
+      <Field label="New password again" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password"
+        hint={mismatch ? 'The two passwords do not match' : undefined} />
+      <Button title="Change password" onPress={save} loading={busy} disabled={!cur || next.length < 8 || next !== again} />
+      {forced ? <Button title="Sign out" variant="ghost" onPress={signOut} /> : null}
+    </Screen>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  login: 'Signed in', login_failed: 'Wrong password', login_blocked: 'Blocked sign-in (locked)',
+  password_changed: 'Changed own password', password_reset: 'Reset a password', user_created: 'Created account',
+  user_deactivated: 'Deactivated account', user_reactivated: 'Reactivated account',
+  student_viewed: 'Opened student', student_created: 'Added student', student_updated: 'Edited student',
+  student_reassigned: 'Changed advisor', student_deleted: 'Deleted student', advisees_uploaded: 'Uploaded advisees',
+  concern_viewed: 'Opened concern', concern_raised: 'Raised concern', concerns_raised_bulk: 'Raised concerns (course)',
+  concern_updated: 'Updated concern', call_logged: 'Logged call', appointment_viewed: 'Opened appointment',
+  appointment_booked: 'Booked appointment', appointment_updated: 'Updated appointment',
+  course_roster_uploaded: 'Uploaded course list',
+};
+const WARN_ACTIONS = new Set(['login_failed', 'login_blocked', 'student_deleted', 'user_deactivated', 'password_reset']);
+
+/** Admin: who signed in, opened or changed student records. */
+export function AuditScreen() {
+  const [q, setQ] = useState('');
+  const log = useLoad(() => api.get<AuditEntry[]>(`/audit?limit=200${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`), [q]);
+  return (
+    <Screen>
+      <Field label="Search" value={q} onChangeText={setQ} autoCapitalize="none" placeholder="Name, student ID, email or action" />
+      <ErrorText text={log.error} />
+      {log.data?.length === 0 ? <Empty text="No activity found." /> : null}
+      {log.data?.map((e) => (
+        <View key={e.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+          <View style={styles.rowBetween}>
+            <Text style={{ color: WARN_ACTIONS.has(e.action) ? colors.danger : colors.text, fontWeight: '600', flex: 1 }}>
+              {ACTION_LABEL[e.action] || e.action}
+            </Text>
+            <Text style={styles.hint}>{formatDateTime(e.at)}</Text>
+          </View>
+          <Text style={styles.sub}>
+            {e.user_name || 'Unknown user'}{e.role ? ` (${e.role})` : ''}{e.detail ? ` - ${e.detail}` : ''}
+          </Text>
+          {e.ip ? <Text style={styles.hint}>From {e.ip}</Text> : null}
+        </View>
+      ))}
     </Screen>
   );
 }

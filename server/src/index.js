@@ -7,10 +7,18 @@ import { db, tx } from './db.js';
 import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
 import { parseStudentSheet, buildTemplate, buildRosterTemplate } from './excel.js';
 import { ensureAdmin } from './seed.js';
+import {
+  audit, clearLoginFailures, corsOptions, loginLockedFor, passwordProblem, rateLimit, recordLoginFailure, securityHeaders,
+} from './security.js';
 
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+// Behind a tunnel or reverse proxy (ngrok, Cloudflare, Caddy) set TRUST_PROXY=1 so client IPs are real.
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+app.use(securityHeaders);
+app.use(cors(corsOptions()));
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', rateLimit({ windowMs: 60_000, max: 600, message: 'Too many requests, slow down and try again in a minute' }));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
@@ -26,14 +34,27 @@ const isAdmin = (u) => u.role === 'admin';
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 // ---------- Auth ----------
-app.post('/api/auth/login', h((req, res) => {
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
+app.post('/api/auth/login', rateLimit({ windowMs: 60_000, max: 20, message: 'Too many sign-in attempts, wait a minute' }), h((req, res) => {
   required(req.body, 'email', 'password');
-  const row = db.prepare('SELECT id, password_hash, active FROM users WHERE email = ?').get(str(req.body.email));
-  if (!row || !bcrypt.compareSync(String(req.body.password), row.password_hash)) {
-    throw new HttpError(401, 'Wrong email or password');
+  const email = str(req.body.email, 200);
+  const locked = loginLockedFor(email);
+  if (locked) {
+    audit(req, 'login_blocked', 'user', null, email, null);
+    throw new HttpError(429, `Too many wrong passwords. Try again in ${locked} minute${locked === 1 ? '' : 's'}.`);
+  }
+  const row = db.prepare('SELECT id, password_hash, active FROM users WHERE email = ?').get(email);
+  // Compare against a dummy hash when the email is unknown so timing does not reveal which emails exist.
+  const ok = bcrypt.compareSync(String(req.body.password), row?.password_hash || DUMMY_HASH);
+  if (!row || !ok) {
+    const nowLocked = recordLoginFailure(email);
+    audit(req, 'login_failed', 'user', row?.id ?? null, email, null);
+    throw new HttpError(401, nowLocked ? 'Too many wrong passwords. Account locked for 15 minutes.' : 'Wrong email or password');
   }
   if (!row.active) throw new HttpError(403, 'This account has been deactivated');
+  clearLoginFailures(email);
   const user = loadUser(row.id);
+  audit(req, 'login', 'user', user.id, null, user);
   res.json({ token: signToken(user), user: publicUser(user) });
 }));
 
@@ -60,12 +81,18 @@ app.get('/api/me', (req, res) => res.json(publicUser(req.user)));
 
 app.post('/api/me/password', h((req, res) => {
   required(req.body, 'current_password', 'new_password');
-  if (String(req.body.new_password).length < 8) throw new HttpError(400, 'New password must be at least 8 characters');
   if (!bcrypt.compareSync(String(req.body.current_password), req.user.password_hash)) {
     throw new HttpError(400, 'Current password is wrong');
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(req.body.new_password), 10), req.user.id);
-  res.json({ ok: true });
+  const problem = passwordProblem(req.body.new_password, req.user.email);
+  if (problem) throw new HttpError(400, problem);
+  if (bcrypt.compareSync(String(req.body.new_password), req.user.password_hash)) throw new HttpError(400, 'Choose a different password from the current one');
+  // New token version signs out every other device; this device gets a fresh token.
+  db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?`)
+    .run(bcrypt.hashSync(String(req.body.new_password), 10), req.user.id);
+  audit(req, 'password_changed', 'user', req.user.id);
+  const user = loadUser(req.user.id);
+  res.json({ token: signToken(user), user: publicUser(user) });
 }));
 
 // ---------- Colleges & programs ----------
@@ -153,7 +180,8 @@ app.post('/api/users', allow('admin', 'assistant'), h((req, res) => {
   required(req.body, 'name', 'email', 'password', 'role');
   const role = req.body.role;
   if (!['admin', 'assistant', 'faculty'].includes(role)) throw new HttpError(400, 'Unknown role');
-  if (String(req.body.password).length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
+  const problem = passwordProblem(req.body.password, String(req.body.email));
+  if (problem) throw new HttpError(400, problem);
 
   let collegeId = req.body.college_id ? Number(req.body.college_id) : null;
   let programId = req.body.program_id ? Number(req.body.program_id) : null;
@@ -172,10 +200,11 @@ app.post('/api/users', allow('admin', 'assistant'), h((req, res) => {
   if (role === 'faculty') programId = null;
 
   try {
-    const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, role, college_id, program_id)
-                          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, role, college_id, program_id, must_change_password)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, 1)`)
       .run(str(req.body.name, 200), str(req.body.email, 200), str(req.body.phone, 40),
         bcrypt.hashSync(String(req.body.password), 10), role, collegeId, programId);
+    audit(req, 'user_created', 'user', r.lastInsertRowid, `${role} ${str(req.body.email, 200)}`);
     res.status(201).json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(r.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That email is already registered');
@@ -195,8 +224,17 @@ app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
                WHERE id = ?`)
     .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
   if (b.password) {
-    if (String(b.password).length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(b.password), 10), target.id);
+    const problem = passwordProblem(b.password, target.email);
+    if (problem) throw new HttpError(400, problem);
+    db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1 WHERE id = ?')
+      .run(bcrypt.hashSync(String(b.password), 10), target.id);
+    audit(req, 'password_reset', 'user', target.id, target.email);
+  }
+  if (b.active === false && target.active) {
+    db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(target.id);
+    audit(req, 'user_deactivated', 'user', target.id, target.email);
+  } else if (b.active === true && !target.active) {
+    audit(req, 'user_reactivated', 'user', target.id, target.email);
   }
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
 }));
@@ -248,6 +286,7 @@ app.get('/api/students/lookup', h((req, res) => {
 
 app.get('/api/students/:id', h((req, res) => {
   const student = getStudentForUser(req.user, req.params.id);
+  audit(req, 'student_viewed', 'student', student.id, student.student_no);
   const cases = db.prepare(`
     SELECT k.*, u.name AS raised_by_name FROM cases k LEFT JOIN users u ON u.id = k.raised_by
      WHERE k.student_id = ? ORDER BY k.created_at DESC`).all(student.id);
@@ -288,6 +327,7 @@ app.post('/api/students', h((req, res) => {
                           VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(str(req.body.student_no, 40), str(req.body.name, 200), str(req.body.email, 200), str(req.body.phone, 40),
         str(req.body.level, 20), program.id, faculty.id);
+    audit(req, 'student_created', 'student', r.lastInsertRowid, str(req.body.student_no, 40));
     res.status(201).json(getStudentForUser(req.user, r.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'A student with that ID already exists');
@@ -308,12 +348,15 @@ app.put('/api/students/:id', h((req, res) => {
   db.prepare(`UPDATE students SET name = COALESCE(?, name), email = COALESCE(?, email), phone = COALESCE(?, phone),
                level = COALESCE(?, level), faculty_id = ?, updated_at = datetime('now') WHERE id = ?`)
     .run(str(b.name, 200), str(b.email, 200), str(b.phone, 40), str(b.level, 20), facultyId, s.id);
+  audit(req, facultyId !== s.faculty_id ? 'student_reassigned' : 'student_updated', 'student', s.id,
+    facultyId !== s.faculty_id ? `${s.student_no} advisor ${s.faculty_id ?? 'none'} -> ${facultyId}` : s.student_no);
   res.json(getStudentForUser(req.user, s.id));
 }));
 
 app.delete('/api/students/:id', allow('admin', 'faculty'), h((req, res) => {
   const s = getStudentForUser(req.user, req.params.id);
   db.prepare('DELETE FROM students WHERE id = ?').run(s.id);
+  audit(req, 'student_deleted', 'student', s.id, `${s.student_no} ${s.name}`);
   res.json({ ok: true });
 }));
 
@@ -371,6 +414,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
     }
   };
   if (dryRun) run(); else tx(run);
+  if (!dryRun) audit(req, 'advisees_uploaded', 'file', null, `${name}: ${summary.created} added, ${summary.updated} updated, ${summary.skipped} skipped`);
   res.json(summary);
 }));
 
@@ -451,6 +495,7 @@ app.get('/api/cases', (req, res) => {
 
 app.get('/api/cases/:id', h((req, res) => {
   const k = readCase(req.user, req.params.id);
+  audit(req, 'concern_viewed', 'case', k.id, k.student_no);
   if (!inScope(req.user, k)) return res.json(shapeCase(req.user, k));
   const contacts = db.prepare(`SELECT ct.*, u.name AS user_name FROM contacts ct LEFT JOIN users u ON u.id = ct.user_id
                                 WHERE ct.case_id = ? ORDER BY ct.created_at DESC`).all(k.id);
@@ -478,6 +523,7 @@ app.post('/api/cases', h((req, res) => {
   const course = req.body.course_id ? getCourseForUser(req.user, req.body.course_id) : null;
   const r = insertCase.run(s.id, req.user.id, course?.id ?? null, str(req.body.course, 120) || (course ? courseLabel(course) : null),
     str(req.body.marks, 40), input.category, input.reason, input.priority);
+  audit(req, 'concern_raised', 'case', r.lastInsertRowid, `student ${s.id} ${input.category}`);
   res.status(201).json(shapeCase(req.user, readCase(req.user, r.lastInsertRowid)));
 }));
 
@@ -500,6 +546,7 @@ app.post('/api/cases/bulk', h((req, res) => {
       result.created++;
     }
   });
+  audit(req, 'concerns_raised_bulk', 'course', course.id, `${result.created} raised, ${result.skipped.length} skipped`);
   res.status(201).json(result);
 }));
 
@@ -511,6 +558,7 @@ app.put('/api/cases/:id', h((req, res) => {
   db.prepare(`UPDATE cases SET status = COALESCE(?, status), priority = COALESCE(?, priority), course = COALESCE(?, course),
                marks = COALESCE(?, marks), reason = COALESCE(?, reason), updated_at = datetime('now') WHERE id = ?`)
     .run(b.status || null, b.priority || null, str(b.course, 120), str(b.marks, 40), str(b.reason, 2000), k.id);
+  audit(req, 'concern_updated', 'case', k.id, b.status ? `status ${b.status}` : null);
   res.json(getCaseForUser(req.user, k.id));
 }));
 
@@ -519,6 +567,7 @@ app.post('/api/cases/:id/contacts', h((req, res) => {
   if (!['reached', 'no_answer', 'left_message', 'wrong_number'].includes(req.body.outcome)) throw new HttpError(400, 'Choose a call outcome');
   db.prepare('INSERT INTO contacts (case_id, user_id, outcome, note) VALUES (?, ?, ?, ?)')
     .run(k.id, req.user.id, req.body.outcome, str(req.body.note, 1000));
+  audit(req, 'call_logged', 'case', k.id, req.body.outcome);
   res.status(201).json({ ok: true });
 }));
 
@@ -557,7 +606,11 @@ app.get('/api/appointments', (req, res) => {
   res.json(db.prepare(`${APPT_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ${order} LIMIT 500`).all(...params));
 });
 
-app.get('/api/appointments/:id', h((req, res) => res.json(getApptForUser(req.user, req.params.id))));
+app.get('/api/appointments/:id', h((req, res) => {
+  const a = getApptForUser(req.user, req.params.id);
+  audit(req, 'appointment_viewed', 'appointment', a.id, a.student_no);
+  res.json(a);
+}));
 
 app.post('/api/appointments', h((req, res) => {
   required(req.body, 'case_id', 'scheduled_at');
@@ -572,6 +625,7 @@ app.post('/api/appointments', h((req, res) => {
     db.prepare("UPDATE cases SET status = 'scheduled', updated_at = datetime('now') WHERE id = ?").run(k.id);
     return r.lastInsertRowid;
   });
+  audit(req, 'appointment_booked', 'appointment', id, `case ${k.id}`);
   res.status(201).json(getApptForUser(req.user, id));
 }));
 
@@ -594,6 +648,7 @@ app.put('/api/appointments/:id', h((req, res) => {
       db.prepare("UPDATE cases SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, a.case_id);
     }
   });
+  audit(req, 'appointment_updated', 'appointment', a.id, b.status ? `status ${b.status}` : 'details');
   res.json(getApptForUser(req.user, a.id));
 }));
 
@@ -709,8 +764,28 @@ app.post('/api/courses/:id/upload', upload.single('file'), h(async (req, res) =>
     }
   };
   if (dryRun) run(); else tx(run);
+  if (!dryRun) audit(req, 'course_roster_uploaded', 'course', course.id, `${name}: ${summary.enrolled} added, ${summary.created} new students`);
   res.json(summary);
 }));
+
+// ---------- Activity log (admin) ----------
+app.get('/api/audit', allow('admin'), (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.user_id) { where.push('user_id = ?'); params.push(Number(req.query.user_id)); }
+  if (req.query.action) { where.push('action = ?'); params.push(String(req.query.action)); }
+  if (req.query.q) {
+    where.push('(user_name LIKE ? OR detail LIKE ? OR action LIKE ? OR entity_id = ?)');
+    const q = `%${req.query.q}%`;
+    params.push(q, q, q, String(req.query.q));
+  }
+  const limit = Math.min(Number(req.query.limit) || 100, 500);
+  const offset = Number(req.query.offset) || 0;
+  const rows = db.prepare(`SELECT * FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+                        ORDER BY id DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+  // SQLite datetime('now') is UTC without a zone marker.
+  res.json(rows.map((r) => ({ ...r, at: `${r.at.replace(' ', 'T')}Z` })));
+});
 
 // ---------- Status reports ----------
 // Concern counts per group. LEFT JOINs keep groups with no students/concerns at zero.

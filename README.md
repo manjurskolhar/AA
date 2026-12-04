@@ -80,13 +80,60 @@ npx expo start
 ### Accounts
 
 - The first administrator is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
-  (default in `server/src/seed.js`). **Change it after signing in.**
+  (default in `server/src/seed.js`). The app makes them choose a new password at first sign-in.
 - `npm run seed` adds demo accounts (assistant admins and faculty listed in `server/src/seed.js`, password `DEMO_PASSWORD` there).
+
+## Protecting student data
+
+The database holds student names, IDs, phone numbers, emails, marks-related concerns and counselling notes.
+Treat it as confidential.
+
+**Built in**
+
+| Protection | What it does |
+|---|---|
+| Need-to-know access | Admin: whole university. Assistant admin: own program only. Faculty: own advisees only. A course teacher who raised a concern sees its status, not the advisor's notes. |
+| Strong passwords | At least 8 characters with letters and numbers; common passwords and the email name are refused. |
+| Forced password change | New accounts, reset passwords and the first administrator must choose their own password before anything else works. |
+| Lockout | 5 wrong passwords lock the account for 15 minutes; sign-in is also limited to 20 tries a minute per address. |
+| Sign out everywhere | Changing or resetting a password, or deactivating an account, ends that person's sign-ins on every device. |
+| Activity log | Manage > Activity log (administrators only) shows who signed in, failed to sign in, opened or changed a student, raised or updated a concern, uploaded a list, and from which address. |
+| No caching | API responses are sent with `no-store`, plus standard browser security headers. |
+| Locked-down files | `server/data` is readable only by the account running the server; deleted records are overwritten in the database file. |
+| Encrypted backups | `npm run backup` writes an AES-256-GCM encrypted copy; `npm run restore` decrypts one to a separate file. |
+| Secure storage on phones | The sign-in token is kept in the iOS Keychain / Android Keystore (expo-secure-store). |
+
+**Settings** (environment variables for `npm start`)
+
+| Variable | Purpose |
+|---|---|
+| `JWT_SECRET` | Signing key for sign-ins. If unset, a random one is created in `server/data/.jwt-secret`; keep that file private. |
+| `TOKEN_TTL` | How long a sign-in lasts, e.g. `12h` or `7d` (default). |
+| `CORS_ORIGINS` | Comma-separated web addresses allowed to use the API from a browser, e.g. `https://counselling.example.edu`. Phones are unaffected. |
+| `TRUST_PROXY` | Set to `1` when the server sits behind a tunnel or proxy (ngrok, Cloudflare, nginx) so lockouts and the log use the real client address. |
+| `BACKUP_PASSPHRASE` | Passphrase for backups, at least 12 characters. Store it somewhere other than the server. Without it a backup cannot be restored. |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Where backups go (default `server/data/backups`) and how many to keep (default 14). |
+
+**What you still need to do on the server computer**
+
+- Turn on full-disk encryption (BitLocker on Windows, FileVault on macOS) so a stolen computer does not expose the database.
+- Use a separate Windows account for the server, with a strong password, and keep Windows updated.
+- Only expose the server over **HTTPS** (a tunnel such as ngrok or Cloudflare Tunnel gives this for free). Never open port 4000 directly to the internet.
+- Run `npm run backup` daily (Windows Task Scheduler) and copy the encrypted backups off the computer.
+- Give each staff member their own account, and deactivate accounts when people leave.
+- Send temporary passwords privately, not in group chats or email lists.
+- Check the Activity log regularly for red entries (wrong passwords, locked accounts, deleted students).
+
+```bash
+cd server
+BACKUP_PASSPHRASE='a long private phrase' npm run backup
+BACKUP_PASSPHRASE='a long private phrase' npm run restore -- data/backups/counselling-<date>.db.enc
+```
 
 ## Going to production
 
 - Host the server somewhere with **HTTPS** and set `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `PORT`, `DATA_DIR`.
-  Back up `DATA_DIR/counselling.db`.
+  Follow "Protecting student data" above, including encrypted daily backups.
 - Build store apps with EAS: `npm i -g eas-cli && eas build -p android` / `eas build -p ios`
   (iOS builds need an Apple Developer account), with `EXPO_PUBLIC_API_URL` pointing at the hosted server.
 
@@ -98,6 +145,8 @@ server/src/db.js        SQLite schema
 server/src/auth.js      JWT sign-in and per-role data scoping
 server/src/excel.js     Excel/CSV parsing and template
 server/src/seed.js      first admin + demo data
+server/src/security.js  headers, rate limits, lockout, password rules, activity log
+server/src/backup.js    encrypted backup; restore.js decrypts one
 mobile/App.tsx          navigation (tabs per role)
 mobile/src/screens/     Login, Home, Students (+ upload), Cases (concerns), Appointments, Admin
 mobile/src/api.ts       API client and types

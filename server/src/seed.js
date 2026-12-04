@@ -9,9 +9,13 @@ export const DEMO_PASSWORD = 'Demo@1234';
 
 /** Create the first administrator if the database has none. */
 export function ensureAdmin() {
+  // An admin still on the built-in default password must choose a new one at next sign-in.
+  for (const a of db.prepare("SELECT id, password_hash FROM users WHERE role = 'admin' AND must_change_password = 0").all()) {
+    if (bcrypt.compareSync('ChangeMe123!', a.password_hash)) db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?').run(a.id);
+  }
   const n = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin'").get().n;
   if (n) return;
-  db.prepare("INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')")
+  db.prepare("INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES (?, ?, ?, 'admin', 1)")
     .run('System Administrator', ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10));
   console.log(`Created administrator ${ADMIN_EMAIL} (password from ADMIN_PASSWORD or the default in src/seed.js). Change it after signing in.`);
 }

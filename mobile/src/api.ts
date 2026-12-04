@@ -76,7 +76,7 @@ export type Role = 'admin' | 'assistant' | 'faculty';
 export interface User {
   id: number; name: string; email: string; phone?: string | null; role: Role;
   college_id?: number | null; program_id?: number | null; college_name?: string | null; program_name?: string | null;
-  active: boolean; student_count?: number;
+  active: boolean; student_count?: number; must_change_password?: boolean;
 }
 export interface College { id: number; name: string; program_count: number }
 export interface Program { id: number; college_id: number; name: string; code: string; college_name: string; student_count: number }
@@ -139,3 +139,7 @@ export interface RosterUploadSummary {
 }
 export const courseTitle = (c: Pick<Course, 'code' | 'name' | 'section'>) =>
   `${c.code}${c.section ? ` (${c.section})` : ''} ${c.name}`;
+export interface AuditEntry {
+  id: number; at: string; user_id?: number | null; user_name?: string | null; role?: string | null;
+  action: string; entity?: string | null; entity_id?: string | null; detail?: string | null; ip?: string | null;
+}

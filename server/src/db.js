@@ -5,10 +5,15 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const dataDir = process.env.DATA_DIR || path.join(here, '..', 'data');
-fs.mkdirSync(dataDir, { recursive: true });
+fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+// Student data lives here: readable by the server's own OS account only (no effect on Windows ACLs).
+try { fs.chmodSync(dataDir, 0o700); } catch {}
 
 export const db = new DatabaseSync(path.join(dataDir, 'counselling.db'));
-db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+for (const f of ['counselling.db', 'counselling.db-wal', 'counselling.db-shm']) {
+  try { fs.chmodSync(path.join(dataDir, f), 0o600); } catch {}
+}
+db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS colleges (
@@ -108,6 +113,21 @@ CREATE TABLE IF NOT EXISTS enrollments (
   PRIMARY KEY (course_id, student_id)
 );
 
+-- Who did what, for accountability over student records.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  user_id INTEGER,
+  user_name TEXT,
+  role TEXT,
+  action TEXT NOT NULL,
+  entity TEXT,
+  entity_id TEXT,
+  detail TEXT,
+  ip TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
+
 CREATE INDEX IF NOT EXISTS idx_students_faculty ON students(faculty_id);
 CREATE INDEX IF NOT EXISTS idx_enrollments_student ON enrollments(student_id);
 CREATE INDEX IF NOT EXISTS idx_students_program ON students(program_id);
@@ -119,6 +139,10 @@ CREATE INDEX IF NOT EXISTS idx_appts_time ON appointments(scheduled_at);
 // Migrations for databases created before a column existed.
 const caseCols = db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name);
 if (!caseCols.includes('category')) db.exec("ALTER TABLE cases ADD COLUMN category TEXT NOT NULL DEFAULT 'other'");
+const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!userCols.includes('must_change_password')) db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+// Bumped on password change/reset/deactivation so existing sign-ins stop working.
+if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 if (!caseCols.includes('course_id')) db.exec('ALTER TABLE cases ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL');
 
 export function tx(fn) {

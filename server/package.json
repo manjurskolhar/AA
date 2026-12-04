@@ -7,7 +7,9 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "backup": "node --no-warnings src/backup.js",
+    "restore": "node --no-warnings src/restore.js"
   },
   "keywords": [],
   "author": "",

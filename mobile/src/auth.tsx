@@ -5,6 +5,8 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  /** Replace the session after a password change (the server issues a new token). */
+  setSession: (token: string, user: User) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -44,7 +46,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
   };
 
-  return <AuthContext.Provider value={{ user, loading, signIn, signOut }}>{children}</AuthContext.Provider>;
+  const setSession = async (token: string, u: User) => {
+    setToken(token);
+    await tokenStore.set(token);
+    setUser(u);
+  };
+
+  return <AuthContext.Provider value={{ user, loading, signIn, signOut, setSession }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

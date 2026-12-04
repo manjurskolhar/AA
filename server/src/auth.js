@@ -20,14 +20,16 @@ export class HttpError extends Error {
   }
 }
 
+const TOKEN_TTL = process.env.TOKEN_TTL || '7d';
+
 export function signToken(user) {
-  return jwt.sign({ sub: user.id, role: user.role }, SECRET, { expiresIn: '30d' });
+  return jwt.sign({ sub: user.id, role: user.role, ver: user.token_version ?? 0 }, SECRET, { expiresIn: TOKEN_TTL });
 }
 
 export function publicUser(u) {
   if (!u) return null;
-  const { password_hash, ...rest } = u;
-  return { ...rest, active: !!rest.active };
+  const { password_hash, token_version, ...rest } = u;
+  return { ...rest, active: !!rest.active, must_change_password: !!rest.must_change_password };
 }
 
 export function loadUser(id) {
@@ -42,6 +44,9 @@ export function loadUser(id) {
     .get(id);
 }
 
+// Routes a user who must change their password may still use.
+const PASSWORD_CHANGE_ALLOWED = new Set(['/me', '/me/password']);
+
 export function requireAuth(req, _res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -50,11 +55,15 @@ export function requireAuth(req, _res, next) {
     const payload = jwt.verify(token, SECRET);
     const user = loadUser(payload.sub);
     if (!user || !user.active) return next(new HttpError(401, 'Account not available'));
+    if ((payload.ver ?? 0) !== user.token_version) return next(new HttpError(401, 'You were signed out. Please sign in again.'));
     req.user = user;
-    next();
   } catch {
-    next(new HttpError(401, 'Session expired, please sign in again'));
+    return next(new HttpError(401, 'Session expired, please sign in again'));
   }
+  if (req.user.must_change_password && !PASSWORD_CHANGE_ALLOWED.has(req.path)) {
+    return next(new HttpError(403, 'Please change your password first'));
+  }
+  next();
 }
 
 export const allow =
