@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Platform } from 'react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SourceSerif4_600SemiBold, SourceSerif4_700Bold } from '@expo-google-fonts/source-serif-4';
 import { StatusBar } from 'expo-status-bar';
@@ -8,7 +9,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth';
-import { colors, font, Icon, IconName, Loading } from './src/ui';
+import { colors, font, Icon, IconName, Loading, useDevice } from './src/ui';
 import LoginScreen from './src/screens/Login';
 import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
@@ -40,14 +41,28 @@ const headerOptions = {
 
 function Tabs() {
   const { user } = useAuth();
+  const device = useDevice();
+  // Phones: tab bar along the bottom. Tablets in landscape and desktop browsers: a menu down the left side,
+  // with labels beside the icons when there is room.
+  const side = device.sideMenu;
+  const labelled = side && device.width >= 1100;
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
         ...headerOptions,
+        tabBarPosition: side ? 'left' : 'bottom',
+        tabBarVariant: side && !labelled ? 'material' : 'uikit',
+        tabBarLabelPosition: labelled ? 'beside-icon' : 'below-icon',
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.subtle,
-        tabBarLabelStyle: { fontFamily: font.medium, fontSize: 11, lineHeight: 14 },
-        tabBarStyle: { borderTopColor: colors.border, backgroundColor: colors.card, ...(Platform.OS === 'web' ? { height: 64 } : {}) },
+        tabBarActiveBackgroundColor: side ? colors.primaryLight : undefined,
+        tabBarLabelStyle: labelled
+          ? { fontFamily: font.medium, fontSize: 14 }
+          : { fontFamily: font.medium, fontSize: device.kind === 'phone' ? 11 : 12, lineHeight: 15 },
+        tabBarItemStyle: labelled ? { borderRadius: 10, marginHorizontal: 10, marginVertical: 2, paddingHorizontal: 12 } : undefined,
+        tabBarStyle: side
+          ? { borderRightColor: colors.border, backgroundColor: colors.card, width: labelled ? 220 : undefined, paddingTop: 12 }
+          : { borderTopColor: colors.border, backgroundColor: colors.card, ...(Platform.OS === 'web' ? { height: device.kind === 'phone' ? 64 : 70 } : {}) },
         tabBarIcon: ({ color, focused }) => <Icon name={ICONS[route.name][focused ? 1 : 0]} size={22} color={color} />,
       })}
     >
@@ -106,7 +121,18 @@ function Root() {
 
 const theme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.primary } };
 
+/** Phones stay upright; tablets turn freely (landscape gives the side menu). Browsers are left alone. */
+function useOrientationRule() {
+  const { kind } = useDevice();
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const lock = kind === 'phone' ? ScreenOrientation.OrientationLock.PORTRAIT_UP : ScreenOrientation.OrientationLock.DEFAULT;
+    ScreenOrientation.lockAsync(lock).catch(() => { /* not supported on this device: keep the system setting */ });
+  }, [kind]);
+}
+
 export default function App() {
+  useOrientationRule();
   const [fontsLoaded] = useFonts({
     Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SourceSerif4_600SemiBold, SourceSerif4_700Bold,
   });

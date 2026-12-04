@@ -5,7 +5,7 @@ import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
 import { AppointmentRow } from '../components';
 import {
-  Empty, ErrorText, Icon, IconName, LinkText, SectionTitle, Text, colors, font, styles, useLoad,
+  Empty, ErrorText, Icon, IconName, LinkText, SectionTitle, Text, colors, font, styles, useDevice, useFrame, useLoad,
 } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
@@ -19,9 +19,11 @@ const greeting = () => {
 function Stat({ label, value, icon, tone, onPress }: {
   label: string; value: number; icon: IconName; tone: [string, string]; onPress?: () => void;
 }) {
+  // Two tiles per row on phones, all four in one row on tablets and computers.
+  const { kind } = useDevice();
   return (
     <Pressable onPress={onPress} disabled={!onPress}
-      style={({ pressed }) => [styles.card, { flexBasis: '46%', flexGrow: 1, marginBottom: 0, padding: 14 }, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.card, { flexBasis: kind === 'phone' ? '46%' : '22%', flexGrow: 1, marginBottom: 0, padding: 14 }, pressed && styles.pressed]}>
       <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: tone[0], alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} size={18} color={tone[1]} />
       </View>
@@ -45,6 +47,7 @@ function Action({ label, icon, onPress }: { label: string; icon: IconName; onPre
 export default function HomeScreen({ navigation }: any) {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const frame = useFrame();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
   const upcoming = useLoad(() => api.get<Appointment[]>('/appointments?upcoming=1'));
   // Chairman: status per college. Assistant admin: status per faculty advisor in their program.
@@ -63,8 +66,8 @@ export default function HomeScreen({ navigation }: any) {
       style={styles.screenBg}
       refreshControl={<RefreshControl refreshing={dash.loading} onRefresh={() => { dash.reload(); upcoming.reload(); status.reload(); }} />}
     >
-      <View style={{ backgroundColor: colors.primary, paddingTop: insets.top + 18, paddingBottom: 64, paddingHorizontal: 20 }}>
-        <View style={{ maxWidth: 728, width: '100%', alignSelf: 'center' }}>
+      <View style={{ backgroundColor: colors.primary, paddingTop: insets.top + 18, paddingBottom: 64 }}>
+        <View style={frame}>
           <View style={styles.rowBetween}>
             <Text style={{ color: '#AFC0D6', fontSize: 13, fontWeight: '500' }}>{today}</Text>
             <Pressable onPress={() => navigation.navigate(user?.role === 'faculty' ? 'Profile' : 'MoreTab')} hitSlop={10}
@@ -85,7 +88,7 @@ export default function HomeScreen({ navigation }: any) {
         </View>
       </View>
 
-      <View style={[styles.screenContent, { marginTop: -48, paddingTop: 0 }]}>
+      <View style={[styles.screenContent, frame, { marginTop: -48, paddingTop: 0 }]}>
         <ErrorText text={dash.error} />
         {s ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>

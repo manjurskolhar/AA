@@ -4,12 +4,13 @@ import * as DocumentPicker from 'expo-document-picker';
 import { api, BASE_URL, Course, courseTitle, RosterStudent, RosterUploadSummary } from '../api';
 import {
   Avatar, Badge, Button, Card, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Screen, SearchBar, SectionTitle, Step,
-  Text, colors, confirm, notify, styles, useLoad,
+  Text, colors, confirm, notify, styles, useLoad, useFrame,
 } from '../ui';
 import { FilePickBox, STUDENT_LIST_TYPES, UploadSummaryCard } from '../components';
 
 // ---------- My courses ----------
 export function CoursesScreen({ navigation }: any) {
+  const frame = useFrame();
   const list = useLoad(() => api.get<Course[]>('/courses'));
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -22,7 +23,7 @@ export function CoursesScreen({ navigation }: any) {
       <FlatList
         data={list.data || []}
         keyExtractor={(c) => String(c.id)}
-        contentContainerStyle={{ padding: 16, maxWidth: 760, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ ...frame, paddingVertical: 16 }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>
@@ -74,6 +75,7 @@ export function CourseFormScreen({ navigation }: any) {
 
 // ---------- Roster: tap a student (or select several) to raise a concern ----------
 export function CourseDetailScreen({ route, navigation }: any) {
+  const frame = useFrame();
   const { id } = route.params;
   const data = useLoad(() => api.get<{ course: Course & { label: string }; students: RosterStudent[] }>(`/courses/${id}/students`), [id]);
   const [q, setQ] = useState('');
@@ -127,7 +129,7 @@ export function CourseDetailScreen({ route, navigation }: any) {
       <FlatList
         data={students}
         keyExtractor={(s) => String(s.id)}
-        contentContainerStyle={{ padding: 16, paddingBottom: selecting ? 110 : 48, maxWidth: 760, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ ...frame, paddingTop: 16, paddingBottom: selecting ? 110 : 48 }}
         refreshControl={<RefreshControl refreshing={data.loading} onRefresh={data.reload} />}
         ListHeaderComponent={
           <View>

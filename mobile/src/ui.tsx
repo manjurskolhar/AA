@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, TextInputProps, TextProps,
-  TextStyle, View, ViewStyle,
+  TextStyle, View, ViewStyle, useWindowDimensions,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -55,8 +55,55 @@ export function Text({ style, ...props }: TextProps) {
 }
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
+// ---------- Device and layout ----------
+export type DeviceKind = 'phone' | 'tablet' | 'desktop';
+
+/**
+ * What the app is running on, from the screen size (and, in a browser, the window size, which can change):
+ * phone, tablet (shortest side 600pt or more, e.g. iPad) or desktop (browser window 1024px or wider).
+ * Sizes follow from it: content width, side padding, icon scale, and whether there is room for a side menu.
+ */
+export function useDevice() {
+  const { width, height } = useWindowDimensions();
+  const shortest = Math.min(width, height);
+  const kind: DeviceKind = Platform.OS === 'web'
+    ? width >= 1024 ? 'desktop' : width >= 700 ? 'tablet' : 'phone'
+    : shortest >= 600 ? 'tablet' : 'phone';
+  return {
+    kind,
+    width,
+    landscape: width > height,
+    /** Room for navigation down the side instead of along the bottom. */
+    sideMenu: width >= 900,
+    /** Two columns for lists of cards. */
+    twoColumns: width >= 1000,
+    contentWidth: kind === 'desktop' ? 1080 : kind === 'tablet' ? 900 : 760,
+    pad: kind === 'phone' ? 16 : 24,
+    iconScale: kind === 'phone' ? 1 : 1.15,
+  };
+}
+
+/** Centred, width-limited frame for a screen's content, sized for the device. */
+export function useFrame(): ViewStyle {
+  const d = useDevice();
+  return { maxWidth: d.contentWidth, width: '100%', alignSelf: 'center', paddingHorizontal: d.pad };
+}
+
+/** FlatList settings for one column on phones and two side by side on wide screens. */
+export function useColumns() {
+  const { twoColumns } = useDevice();
+  const cols = twoColumns ? 2 : 1;
+  return {
+    listProps: cols > 1
+      ? { numColumns: 2, key: 'cols-2', columnWrapperStyle: { justifyContent: 'space-between' } as ViewStyle }
+      : { numColumns: 1, key: 'cols-1' },
+    itemStyle: (cols > 1 ? { width: '49.3%' } : undefined) as ViewStyle | undefined,
+  };
+}
+
 export function Icon({ name, size = 20, color = colors.muted, style }: { name: IconName; size?: number; color?: string; style?: TextStyle }) {
-  return <Ionicons name={name} size={size} color={color} style={style} />;
+  const { iconScale } = useDevice();
+  return <Ionicons name={name} size={Math.round(size * iconScale)} color={color} style={style} />;
 }
 
 // ---------- Data loading and dialogs ----------
@@ -98,9 +145,10 @@ export function confirm(title: string, message: string, okLabel = 'OK'): Promise
 
 // ---------- Layout ----------
 export function Screen({ children, scroll = true, style }: { children: React.ReactNode; scroll?: boolean; style?: ViewStyle }) {
+  const frame = useFrame();
   if (!scroll) return <View style={[styles.screen, style]}>{children}</View>;
   return (
-    <ScrollView style={styles.screenBg} contentContainerStyle={[styles.screenContent, style]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.screenBg} contentContainerStyle={[styles.screenContent, frame, style]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

@@ -8,7 +8,7 @@ import { useAuth } from '../auth';
 import { ContactButtons, DateTimeField } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, IconName, ListItem, Loading, Notice, ProfileHeader, Row,
-  Screen, SearchBar, SectionTitle, Segmented, Text, colors, formatDate, formatDateTime, humanize, notify, styles, useLoad,
+  Screen, SearchBar, SectionTitle, Segmented, Text, colors, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame,
 } from '../ui';
 
 const STATUS_FILTERS: { value: CaseStatus | 'active'; label: string }[] = [
@@ -27,6 +27,8 @@ const RAISED_STATUS: Record<CaseStatus, string> = {
 
 /** Concern list; as a pushed screen (CaseList) it takes program_id / advisor_id filters from a status report. */
 export function CasesScreen({ navigation, route }: any) {
+  const frame = useFrame();
+  const { listProps, itemStyle } = useColumns();
   const { user } = useAuth();
   const scoped = route?.params?.program_id || route?.params?.advisor_id;
   const [view, setView] = useState<'advisees' | 'raised'>('advisees');
@@ -50,7 +52,7 @@ export function CasesScreen({ navigation, route }: any) {
 
   return (
     <View style={styles.screen}>
-      <View style={{ padding: 16, paddingBottom: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+      <View style={{ ...frame, paddingTop: 16, paddingBottom: 0 }}>
         {user?.role === 'faculty' && !scoped ? (
           <Segmented options={[{ value: 'advisees', label: 'My advisees' }, { value: 'raised', label: 'Raised by me' }]}
             value={view} onChange={setView} />
@@ -61,17 +63,22 @@ export function CasesScreen({ navigation, route }: any) {
         <ErrorText text={list.error} />
       </View>
       <FlatList
+        {...listProps}
         data={list.data || []}
         keyExtractor={(k) => String(k.id)}
-        contentContainerStyle={{ padding: 16, paddingTop: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ ...frame, paddingBottom: 48 }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <Empty icon={raised ? 'paper-plane-outline' : 'checkmark-circle-outline'} text={raised
             ? 'You have not raised any concerns. Use the + button when a student in one of your courses is struggling.'
             : filter === 'active' ? 'No concerns need attention right now.' : 'No concerns in this list.'} />
         )}
-        renderItem={({ item: k }) => <CaseCard k={k} raised={raised} meId={user?.id} showAdvisor={user?.role !== 'faculty'}
-          onPress={() => navigation.navigate('CaseDetail', { id: k.id })} />}
+        renderItem={({ item: k }) => (
+          <View style={itemStyle}>
+            <CaseCard k={k} raised={raised} meId={user?.id} showAdvisor={user?.role !== 'faculty'}
+              onPress={() => navigation.navigate('CaseDetail', { id: k.id })} />
+          </View>
+        )}
       />
     </View>
   );

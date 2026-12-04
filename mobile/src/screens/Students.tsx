@@ -6,11 +6,13 @@ import { useAuth } from '../auth';
 import { AppointmentRow, ContactButtons, STUDENT_LIST_TYPES, FilePickBox, UploadSummaryCard } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Notice, ProfileHeader, Row, Screen,
-  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad,
+  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame,
 } from '../ui';
 
 // ---------- List ----------
 export function StudentsScreen({ navigation }: any) {
+  const frame = useFrame();
+  const { listProps, itemStyle } = useColumns();
   const { user } = useAuth();
   const [q, setQ] = useState('');
   const [needsHelp, setNeedsHelp] = useState(false);
@@ -29,7 +31,7 @@ export function StudentsScreen({ navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <View style={{ padding: 16, paddingBottom: 4, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+      <View style={{ ...frame, paddingTop: 16, paddingBottom: 4 }}>
         <SearchBar value={q} onChangeText={setQ} placeholder="Search by name, student ID or email" />
         <Segmented
           options={[{ value: 'all', label: 'All' }, { value: 'help', label: 'Needs counselling' }]}
@@ -41,9 +43,10 @@ export function StudentsScreen({ navigation }: any) {
         ) : null}
       </View>
       <FlatList
+        {...listProps}
         data={list.data || []}
         keyExtractor={(s) => String(s.id)}
-        contentContainerStyle={{ padding: 16, paddingTop: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}
+        contentContainerStyle={{ ...frame, paddingBottom: 48 }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>
@@ -56,6 +59,7 @@ export function StudentsScreen({ navigation }: any) {
           </View>
         )}
         renderItem={({ item: s }) => (
+          <View style={itemStyle}>
           <ListItem
             onPress={() => navigation.navigate('StudentDetail', { id: s.id })}
             left={<Avatar name={s.name} />}
@@ -64,6 +68,7 @@ export function StudentsScreen({ navigation }: any) {
             meta={user?.role !== 'faculty' ? (s.faculty_name ? `Advisor: ${s.faculty_name}` : 'No advisor assigned') : undefined}
             right={s.open_cases ? <Badge value="open" label={`${s.open_cases} open`} /> : undefined}
           />
+          </View>
         )}
       />
     </View>
