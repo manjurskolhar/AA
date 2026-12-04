@@ -1,0 +1,551 @@
+import express from 'express';
+import cors from 'cors';
+import bcrypt from 'bcryptjs';
+import multer from 'multer';
+import os from 'node:os';
+import { db, tx } from './db.js';
+import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
+import { parseStudentSheet, buildTemplate } from './excel.js';
+import { ensureAdmin } from './seed.js';
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+// Wrap sync/async handlers so thrown errors reach the error middleware.
+const h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const str = (v, max = 500) => (v == null ? null : String(v).trim().slice(0, max) || null);
+function required(body, ...fields) {
+  for (const f of fields) if (!str(body[f])) throw new HttpError(400, `${f.replace(/_/g, ' ')} is required`);
+}
+const isAdmin = (u) => u.role === 'admin';
+
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
+
+// ---------- Auth ----------
+app.post('/api/auth/login', h((req, res) => {
+  required(req.body, 'email', 'password');
+  const row = db.prepare('SELECT id, password_hash, active FROM users WHERE email = ?').get(str(req.body.email));
+  if (!row || !bcrypt.compareSync(String(req.body.password), row.password_hash)) {
+    throw new HttpError(401, 'Wrong email or password');
+  }
+  if (!row.active) throw new HttpError(403, 'This account has been deactivated');
+  const user = loadUser(row.id);
+  res.json({ token: signToken(user), user: publicUser(user) });
+}));
+
+// Public so a phone browser can download it; contains only program codes and names.
+app.get('/api/public/template', h(async (req, res) => {
+  const programs = db.prepare('SELECT code, name FROM programs WHERE college_id = COALESCE(?, college_id) ORDER BY name')
+    .all(req.query.college_id ? Number(req.query.college_id) : null);
+  const buf = await buildTemplate(programs);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="student-list-template.xlsx"');
+  res.send(Buffer.from(buf));
+}));
+
+app.use('/api', requireAuth);
+
+app.get('/api/me', (req, res) => res.json(publicUser(req.user)));
+
+app.post('/api/me/password', h((req, res) => {
+  required(req.body, 'current_password', 'new_password');
+  if (String(req.body.new_password).length < 8) throw new HttpError(400, 'New password must be at least 8 characters');
+  if (!bcrypt.compareSync(String(req.body.current_password), req.user.password_hash)) {
+    throw new HttpError(400, 'Current password is wrong');
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(req.body.new_password), 10), req.user.id);
+  res.json({ ok: true });
+}));
+
+// ---------- Colleges & programs ----------
+app.get('/api/colleges', (_req, res) => {
+  res.json(db.prepare(`
+    SELECT c.*, (SELECT COUNT(*) FROM programs p WHERE p.college_id = c.id) AS program_count
+      FROM colleges c ORDER BY c.name`).all());
+});
+
+app.post('/api/colleges', allow('admin'), h((req, res) => {
+  required(req.body, 'name');
+  try {
+    const r = db.prepare('INSERT INTO colleges (name) VALUES (?)').run(str(req.body.name, 200));
+    res.status(201).json(db.prepare('SELECT * FROM colleges WHERE id = ?').get(r.lastInsertRowid));
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'A college with that name already exists');
+    throw e;
+  }
+}));
+
+app.delete('/api/colleges/:id', allow('admin'), h((req, res) => {
+  const used = db.prepare('SELECT COUNT(*) n FROM students s JOIN programs p ON p.id = s.program_id WHERE p.college_id = ?').get(req.params.id).n;
+  if (used) throw new HttpError(409, `This college still has ${used} students`);
+  db.prepare('DELETE FROM colleges WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+app.get('/api/programs', (req, res) => {
+  const params = [];
+  let where = '1=1';
+  const collegeId = req.query.college_id || (req.user.role !== 'admin' ? req.user.college_id : null);
+  if (collegeId) {
+    where = 'p.college_id = ?';
+    params.push(collegeId);
+  }
+  res.json(db.prepare(`
+    SELECT p.*, c.name AS college_name,
+           (SELECT COUNT(*) FROM students s WHERE s.program_id = p.id) AS student_count
+      FROM programs p JOIN colleges c ON c.id = p.college_id
+     WHERE ${where} ORDER BY c.name, p.name`).all(...params));
+});
+
+app.post('/api/programs', allow('admin'), h((req, res) => {
+  required(req.body, 'name', 'code', 'college_id');
+  try {
+    const r = db.prepare('INSERT INTO programs (college_id, name, code) VALUES (?, ?, ?)')
+      .run(Number(req.body.college_id), str(req.body.name, 200), str(req.body.code, 30).toUpperCase());
+    res.status(201).json(db.prepare('SELECT * FROM programs WHERE id = ?').get(r.lastInsertRowid));
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That program code already exists in this college');
+    if (String(e.message).includes('FOREIGN KEY')) throw new HttpError(400, 'Unknown college');
+    throw e;
+  }
+}));
+
+app.delete('/api/programs/:id', allow('admin'), h((req, res) => {
+  const used = db.prepare('SELECT COUNT(*) n FROM students WHERE program_id = ?').get(req.params.id).n;
+  if (used) throw new HttpError(409, `This program still has ${used} students`);
+  db.prepare('DELETE FROM programs WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+// ---------- Users ----------
+const USER_SELECT = `
+  SELECT u.id, u.name, u.email, u.phone, u.role, u.college_id, u.program_id, u.active, u.created_at,
+         c.name AS college_name, p.name AS program_name,
+         (SELECT COUNT(*) FROM students s WHERE s.faculty_id = u.id) AS student_count
+    FROM users u
+    LEFT JOIN colleges c ON c.id = u.college_id
+    LEFT JOIN programs p ON p.id = u.program_id`;
+
+app.get('/api/users', allow('admin', 'assistant'), (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.role) { where.push('u.role = ?'); params.push(req.query.role); }
+  if (req.user.role === 'assistant') {
+    where.push("u.role = 'faculty' AND u.college_id = ?");
+    params.push(req.user.college_id ?? -1);
+  }
+  const rows = db.prepare(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.role, u.name`).all(...params);
+  res.json(rows.map((r) => ({ ...r, active: !!r.active })));
+});
+
+app.post('/api/users', allow('admin', 'assistant'), h((req, res) => {
+  required(req.body, 'name', 'email', 'password', 'role');
+  const role = req.body.role;
+  if (!['admin', 'assistant', 'faculty'].includes(role)) throw new HttpError(400, 'Unknown role');
+  if (String(req.body.password).length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
+
+  let collegeId = req.body.college_id ? Number(req.body.college_id) : null;
+  let programId = req.body.program_id ? Number(req.body.program_id) : null;
+  if (req.user.role === 'assistant') {
+    if (role !== 'faculty') throw new HttpError(403, 'Assistant administrators can only add faculty');
+    collegeId = req.user.college_id;
+    programId = null;
+  }
+  if (role === 'assistant') {
+    if (!programId) throw new HttpError(400, 'Choose the program this assistant administrator belongs to');
+    const prog = db.prepare('SELECT college_id FROM programs WHERE id = ?').get(programId);
+    if (!prog) throw new HttpError(400, 'Unknown program');
+    collegeId = prog.college_id;
+  }
+  if (role === 'faculty' && !collegeId) throw new HttpError(400, 'Choose the college this faculty member belongs to');
+  if (role === 'faculty') programId = null;
+
+  try {
+    const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, role, college_id, program_id)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(str(req.body.name, 200), str(req.body.email, 200), str(req.body.phone, 40),
+        bcrypt.hashSync(String(req.body.password), 10), role, collegeId, programId);
+    res.status(201).json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(r.lastInsertRowid));
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That email is already registered');
+    throw e;
+  }
+}));
+
+app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  if (!target) throw new HttpError(404, 'User not found');
+  if (req.user.role === 'assistant' && (target.role !== 'faculty' || target.college_id !== req.user.college_id)) {
+    throw new HttpError(403, 'You can only manage faculty in your college');
+  }
+  if (target.id === req.user.id && req.body.active === false) throw new HttpError(400, 'You cannot deactivate yourself');
+  const b = req.body;
+  db.prepare(`UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), active = COALESCE(?, active)
+               WHERE id = ?`)
+    .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
+  if (b.password) {
+    if (String(b.password).length < 8) throw new HttpError(400, 'Password must be at least 8 characters');
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(String(b.password), 10), target.id);
+  }
+  res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
+}));
+
+// ---------- Students ----------
+const STUDENT_SELECT = `
+  SELECT s.*, p.name AS program_name, p.code AS program_code, c.name AS college_name, c.id AS college_id,
+         f.name AS faculty_name, f.phone AS faculty_phone,
+         (SELECT COUNT(*) FROM cases k WHERE k.student_id = s.id AND k.status != 'resolved') AS open_cases
+    FROM students s
+    JOIN programs p ON p.id = s.program_id
+    JOIN colleges c ON c.id = p.college_id
+    LEFT JOIN users f ON f.id = s.faculty_id`;
+
+function getStudentForUser(user, id) {
+  const scope = studentScope(user);
+  const s = db.prepare(`${STUDENT_SELECT} WHERE s.id = ? AND ${scope.sql}`).get(id, ...scope.params);
+  if (!s) throw new HttpError(404, 'Student not found');
+  return s;
+}
+
+app.get('/api/students', (req, res) => {
+  const scope = studentScope(req.user);
+  const where = [scope.sql];
+  const params = [...scope.params];
+  if (req.query.q) {
+    where.push('(s.name LIKE ? OR s.student_no LIKE ? OR s.email LIKE ?)');
+    const q = `%${req.query.q}%`;
+    params.push(q, q, q);
+  }
+  if (req.query.program_id) { where.push('s.program_id = ?'); params.push(req.query.program_id); }
+  if (req.query.faculty_id) { where.push('s.faculty_id = ?'); params.push(req.query.faculty_id); }
+  if (req.query.needs_help === '1') where.push("EXISTS (SELECT 1 FROM cases k WHERE k.student_id = s.id AND k.status != 'resolved')");
+  res.json(db.prepare(`${STUDENT_SELECT} WHERE ${where.join(' AND ')} ORDER BY s.name LIMIT 1000`).all(...params));
+});
+
+app.get('/api/students/:id', h((req, res) => {
+  const student = getStudentForUser(req.user, req.params.id);
+  const cases = db.prepare(`
+    SELECT k.*, u.name AS raised_by_name FROM cases k LEFT JOIN users u ON u.id = k.raised_by
+     WHERE k.student_id = ? ORDER BY k.created_at DESC`).all(student.id);
+  const contacts = db.prepare(`
+    SELECT ct.*, u.name AS user_name FROM contacts ct JOIN cases k ON k.id = ct.case_id
+      LEFT JOIN users u ON u.id = ct.user_id WHERE k.student_id = ? ORDER BY ct.created_at DESC`).all(student.id);
+  const appointments = db.prepare(`
+    SELECT a.*, u.name AS faculty_name, k.reason AS case_reason FROM appointments a JOIN cases k ON k.id = a.case_id
+      LEFT JOIN users u ON u.id = a.faculty_id WHERE k.student_id = ? ORDER BY a.scheduled_at DESC`).all(student.id);
+  res.json({ ...student, cases, contacts, appointments });
+}));
+
+/** Resolve which faculty a new/imported student belongs to. */
+function facultyFor(user, requestedId) {
+  if (user.role === 'faculty') return user;
+  if (!requestedId) throw new HttpError(400, 'Choose the faculty member these students are assigned to');
+  const f = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'faculty'").get(Number(requestedId));
+  if (!f) throw new HttpError(400, 'Unknown faculty member');
+  if (user.role === 'assistant' && f.college_id !== user.college_id) throw new HttpError(403, 'That faculty member is not in your college');
+  return f;
+}
+
+function findProgram(collegeId, value) {
+  const v = str(value, 200);
+  if (!v) return null;
+  return db.prepare(`SELECT * FROM programs WHERE college_id = ? AND (code = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)`)
+    .get(collegeId, v, v);
+}
+
+app.post('/api/students', h((req, res) => {
+  required(req.body, 'student_no', 'name', 'program_id');
+  const faculty = facultyFor(req.user, req.body.faculty_id);
+  const program = db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id));
+  if (!program || program.college_id !== faculty.college_id) throw new HttpError(400, "Program must belong to the faculty member's college");
+  if (req.user.role === 'assistant' && program.id !== req.user.program_id) throw new HttpError(403, 'You can only add students to your program');
+  try {
+    const r = db.prepare(`INSERT INTO students (student_no, name, email, phone, level, program_id, faculty_id)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(str(req.body.student_no, 40), str(req.body.name, 200), str(req.body.email, 200), str(req.body.phone, 40),
+        str(req.body.level, 20), program.id, faculty.id);
+    res.status(201).json(getStudentForUser(req.user, r.lastInsertRowid));
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'A student with that ID already exists');
+    throw e;
+  }
+}));
+
+app.put('/api/students/:id', h((req, res) => {
+  const s = getStudentForUser(req.user, req.params.id);
+  const b = req.body;
+  let facultyId = s.faculty_id;
+  if (b.faculty_id && Number(b.faculty_id) !== s.faculty_id) {
+    if (req.user.role === 'faculty') throw new HttpError(403, 'Only administrators can reassign students');
+    const f = facultyFor(req.user, b.faculty_id);
+    if (f.college_id !== s.college_id) throw new HttpError(400, "Faculty must be in the student's college");
+    facultyId = f.id;
+  }
+  db.prepare(`UPDATE students SET name = COALESCE(?, name), email = COALESCE(?, email), phone = COALESCE(?, phone),
+               level = COALESCE(?, level), faculty_id = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(str(b.name, 200), str(b.email, 200), str(b.phone, 40), str(b.level, 20), facultyId, s.id);
+  res.json(getStudentForUser(req.user, s.id));
+}));
+
+app.delete('/api/students/:id', allow('admin', 'faculty'), h((req, res) => {
+  const s = getStudentForUser(req.user, req.params.id);
+  db.prepare('DELETE FROM students WHERE id = ?').run(s.id);
+  res.json({ ok: true });
+}));
+
+app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Attach an Excel (.xlsx) or CSV file');
+  const name = req.file.originalname || '';
+  if (!/\.(xlsx|csv)$/i.test(name)) throw new HttpError(400, 'Only .xlsx or .csv files are supported (save .xls as .xlsx first)');
+  const faculty = facultyFor(req.user, req.body.faculty_id);
+  const defaultProgram = req.body.program_id ? db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id)) : null;
+
+  let parsed;
+  try {
+    parsed = await parseStudentSheet(req.file.buffer, name);
+  } catch (e) {
+    throw new HttpError(400, `Could not read the file: ${e.message}`);
+  }
+  const dryRun = req.body.dry_run === 'true' || req.body.dry_run === true;
+  const summary = { total: parsed.rows.length, created: 0, updated: 0, skipped: 0, errors: [], dry_run: dryRun };
+  const seen = new Set();
+
+  const findStudent = db.prepare('SELECT * FROM students WHERE student_no = ?');
+  const insert = db.prepare(`INSERT INTO students (student_no, name, email, phone, level, program_id, faculty_id)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const update = db.prepare(`UPDATE students SET name = ?, email = COALESCE(?, email), phone = COALESCE(?, phone),
+                             level = COALESCE(?, level), program_id = ?, updated_at = datetime('now') WHERE id = ?`);
+
+  const run = () => {
+    for (const row of parsed.rows) {
+      const fail = (msg) => { summary.skipped++; summary.errors.push({ row: row._row, student_no: row.student_no || '', message: msg }); };
+      const no = str(row.student_no, 40);
+      if (!no) { fail('Student ID is empty'); continue; }
+      if (!str(row.name)) { fail('Name is empty'); continue; }
+      if (seen.has(no.toLowerCase())) { fail('Duplicate Student ID in this file'); continue; }
+      seen.add(no.toLowerCase());
+
+      const program = row.program ? findProgram(faculty.college_id, row.program) : defaultProgram;
+      if (!program) { fail(row.program ? `Program "${row.program}" not found in ${faculty.college_name || 'this college'}` : 'Program is empty'); continue; }
+      if (program.college_id !== faculty.college_id) { fail('Program is not in this college'); continue; }
+      if (req.user.role === 'assistant' && program.id !== req.user.program_id) { fail('Program is not yours'); continue; }
+
+      const existing = findStudent.get(no);
+      if (existing && existing.faculty_id && existing.faculty_id !== faculty.id) {
+        fail('Already assigned to another faculty member (ask an administrator to reassign)');
+        continue;
+      }
+      if (dryRun) { existing ? summary.updated++ : summary.created++; continue; }
+      if (existing) {
+        update.run(str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, existing.id);
+        if (!existing.faculty_id) db.prepare('UPDATE students SET faculty_id = ? WHERE id = ?').run(faculty.id, existing.id);
+        summary.updated++;
+      } else {
+        insert.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, faculty.id);
+        summary.created++;
+      }
+    }
+  };
+  if (dryRun) run(); else tx(run);
+  res.json(summary);
+}));
+
+// ---------- Cases (concerns raised about a student) ----------
+const CASE_SELECT = `
+  SELECT k.*, s.name AS student_name, s.student_no, s.phone AS student_phone, s.email AS student_email,
+         p.code AS program_code, u.name AS raised_by_name, f.name AS faculty_name,
+         (SELECT MIN(a.scheduled_at) FROM appointments a WHERE a.case_id = k.id AND a.status = 'scheduled') AS next_appointment
+    FROM cases k
+    JOIN students s ON s.id = k.student_id
+    JOIN programs p ON p.id = s.program_id
+    LEFT JOIN users u ON u.id = k.raised_by
+    LEFT JOIN users f ON f.id = s.faculty_id`;
+
+function getCaseForUser(user, id) {
+  const scope = studentScope(user);
+  const k = db.prepare(`${CASE_SELECT} WHERE k.id = ? AND ${scope.sql}`).get(id, ...scope.params);
+  if (!k) throw new HttpError(404, 'Case not found');
+  return k;
+}
+
+app.get('/api/cases', (req, res) => {
+  const scope = studentScope(req.user);
+  const where = [scope.sql];
+  const params = [...scope.params];
+  if (req.query.status) { where.push('k.status = ?'); params.push(req.query.status); }
+  else if (req.query.active === '1') where.push("k.status != 'resolved'");
+  if (req.query.student_id) { where.push('k.student_id = ?'); params.push(req.query.student_id); }
+  res.json(db.prepare(`${CASE_SELECT} WHERE ${where.join(' AND ')}
+    ORDER BY CASE k.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, k.created_at DESC LIMIT 500`).all(...params));
+});
+
+app.get('/api/cases/:id', h((req, res) => {
+  const k = getCaseForUser(req.user, req.params.id);
+  const contacts = db.prepare(`SELECT ct.*, u.name AS user_name FROM contacts ct LEFT JOIN users u ON u.id = ct.user_id
+                                WHERE ct.case_id = ? ORDER BY ct.created_at DESC`).all(k.id);
+  const appointments = db.prepare(`SELECT a.*, u.name AS faculty_name FROM appointments a LEFT JOIN users u ON u.id = a.faculty_id
+                                    WHERE a.case_id = ? ORDER BY a.scheduled_at DESC`).all(k.id);
+  res.json({ ...k, contacts, appointments });
+}));
+
+app.post('/api/cases', h((req, res) => {
+  required(req.body, 'student_id', 'reason');
+  const s = getStudentForUser(req.user, req.body.student_id);
+  const priority = ['low', 'normal', 'high'].includes(req.body.priority) ? req.body.priority : 'normal';
+  const r = db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, reason, priority) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(s.id, req.user.id, str(req.body.course, 120), str(req.body.marks, 40), str(req.body.reason, 2000), priority);
+  res.status(201).json(getCaseForUser(req.user, r.lastInsertRowid));
+}));
+
+app.put('/api/cases/:id', h((req, res) => {
+  const k = getCaseForUser(req.user, req.params.id);
+  const b = req.body;
+  if (b.status && !['open', 'scheduled', 'resolved'].includes(b.status)) throw new HttpError(400, 'Unknown status');
+  if (b.priority && !['low', 'normal', 'high'].includes(b.priority)) throw new HttpError(400, 'Unknown priority');
+  db.prepare(`UPDATE cases SET status = COALESCE(?, status), priority = COALESCE(?, priority), course = COALESCE(?, course),
+               marks = COALESCE(?, marks), reason = COALESCE(?, reason), updated_at = datetime('now') WHERE id = ?`)
+    .run(b.status || null, b.priority || null, str(b.course, 120), str(b.marks, 40), str(b.reason, 2000), k.id);
+  res.json(getCaseForUser(req.user, k.id));
+}));
+
+app.post('/api/cases/:id/contacts', h((req, res) => {
+  const k = getCaseForUser(req.user, req.params.id);
+  if (!['reached', 'no_answer', 'left_message', 'wrong_number'].includes(req.body.outcome)) throw new HttpError(400, 'Choose a call outcome');
+  db.prepare('INSERT INTO contacts (case_id, user_id, outcome, note) VALUES (?, ?, ?, ?)')
+    .run(k.id, req.user.id, req.body.outcome, str(req.body.note, 1000));
+  res.status(201).json({ ok: true });
+}));
+
+// ---------- Appointments ----------
+const APPT_SELECT = `
+  SELECT a.*, k.reason AS case_reason, k.course, k.marks, k.student_id,
+         s.name AS student_name, s.student_no, s.phone AS student_phone, p.code AS program_code, u.name AS faculty_name
+    FROM appointments a
+    JOIN cases k ON k.id = a.case_id
+    JOIN students s ON s.id = k.student_id
+    JOIN programs p ON p.id = s.program_id
+    LEFT JOIN users u ON u.id = a.faculty_id`;
+
+function getApptForUser(user, id) {
+  const scope = studentScope(user);
+  const a = db.prepare(`${APPT_SELECT} WHERE a.id = ? AND ${scope.sql}`).get(id, ...scope.params);
+  if (!a) throw new HttpError(404, 'Appointment not found');
+  return a;
+}
+
+function validDate(v) {
+  const d = new Date(v);
+  if (!v || Number.isNaN(d.getTime())) throw new HttpError(400, 'Choose a valid date and time');
+  return d.toISOString();
+}
+
+app.get('/api/appointments', (req, res) => {
+  const scope = studentScope(req.user);
+  const where = [scope.sql];
+  const params = [...scope.params];
+  if (req.query.status) { where.push('a.status = ?'); params.push(req.query.status); }
+  if (req.query.upcoming === '1') { where.push("a.status = 'scheduled'"); }
+  if (req.query.from) { where.push('a.scheduled_at >= ?'); params.push(req.query.from); }
+  if (req.query.to) { where.push('a.scheduled_at < ?'); params.push(req.query.to); }
+  const order = req.query.upcoming === '1' ? 'ASC' : 'DESC';
+  res.json(db.prepare(`${APPT_SELECT} WHERE ${where.join(' AND ')} ORDER BY a.scheduled_at ${order} LIMIT 500`).all(...params));
+});
+
+app.get('/api/appointments/:id', h((req, res) => res.json(getApptForUser(req.user, req.params.id))));
+
+app.post('/api/appointments', h((req, res) => {
+  required(req.body, 'case_id', 'scheduled_at');
+  const k = getCaseForUser(req.user, req.body.case_id);
+  const mode = ['in_person', 'phone', 'online'].includes(req.body.mode) ? req.body.mode : 'in_person';
+  const facultyId = req.user.role === 'faculty' ? req.user.id
+    : db.prepare('SELECT faculty_id FROM students WHERE id = ?').get(k.student_id).faculty_id;
+  const id = tx(() => {
+    const r = db.prepare(`INSERT INTO appointments (case_id, faculty_id, scheduled_at, mode, location, notes)
+                          VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(k.id, facultyId, validDate(req.body.scheduled_at), mode, str(req.body.location, 200), str(req.body.notes, 2000));
+    db.prepare("UPDATE cases SET status = 'scheduled', updated_at = datetime('now') WHERE id = ?").run(k.id);
+    return r.lastInsertRowid;
+  });
+  res.status(201).json(getApptForUser(req.user, id));
+}));
+
+app.put('/api/appointments/:id', h((req, res) => {
+  const a = getApptForUser(req.user, req.params.id);
+  const b = req.body;
+  if (b.status && !['scheduled', 'completed', 'cancelled', 'no_show'].includes(b.status)) throw new HttpError(400, 'Unknown status');
+  if (b.mode && !['in_person', 'phone', 'online'].includes(b.mode)) throw new HttpError(400, 'Unknown meeting type');
+  tx(() => {
+    db.prepare(`UPDATE appointments SET scheduled_at = COALESCE(?, scheduled_at), mode = COALESCE(?, mode),
+                 location = COALESCE(?, location), notes = COALESCE(?, notes), status = COALESCE(?, status),
+                 outcome = COALESCE(?, outcome), updated_at = datetime('now') WHERE id = ?`)
+      .run(b.scheduled_at ? validDate(b.scheduled_at) : null, b.mode || null, str(b.location, 200), str(b.notes, 2000),
+        b.status || null, str(b.outcome, 4000), a.id);
+    if (b.status && b.status !== 'scheduled') {
+      // Update the case from its remaining appointments: resolved when counselled and no follow-up wanted.
+      const pending = db.prepare("SELECT COUNT(*) n FROM appointments WHERE case_id = ? AND status = 'scheduled'").get(a.case_id).n;
+      let status = pending ? 'scheduled' : 'open';
+      if (b.status === 'completed' && !b.follow_up && !pending) status = 'resolved';
+      db.prepare("UPDATE cases SET status = ?, updated_at = datetime('now') WHERE id = ?").run(status, a.case_id);
+    }
+  });
+  res.json(getApptForUser(req.user, a.id));
+}));
+
+// ---------- Dashboard ----------
+app.get('/api/dashboard', (req, res) => {
+  const scope = studentScope(req.user);
+  const one = (sql) => db.prepare(sql.replace('$SCOPE', scope.sql)).get(...scope.params).n;
+  const now = new Date().toISOString();
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+
+  const stats = {
+    students: one('SELECT COUNT(*) n FROM students s WHERE $SCOPE'),
+    open_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'open'"),
+    scheduled_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'scheduled'"),
+    resolved_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'resolved'"),
+    upcoming_appointments: db.prepare(`SELECT COUNT(*) n FROM appointments a JOIN cases k ON k.id = a.case_id JOIN students s ON s.id = k.student_id
+      WHERE ${scope.sql} AND a.status = 'scheduled' AND a.scheduled_at >= ?`).get(...scope.params, now).n,
+    completed_this_month: db.prepare(`SELECT COUNT(*) n FROM appointments a JOIN cases k ON k.id = a.case_id JOIN students s ON s.id = k.student_id
+      WHERE ${scope.sql} AND a.status = 'completed' AND a.scheduled_at >= ?`).get(...scope.params, monthStart).n,
+  };
+
+  let breakdown = [];
+  if (req.user.role === 'admin') {
+    breakdown = db.prepare(`
+      SELECT c.id, c.name AS label,
+             (SELECT COUNT(*) FROM students s JOIN programs p ON p.id = s.program_id WHERE p.college_id = c.id) AS students,
+             (SELECT COUNT(*) FROM cases k JOIN students s ON s.id = k.student_id JOIN programs p ON p.id = s.program_id
+               WHERE p.college_id = c.id AND k.status != 'resolved') AS active_cases
+        FROM colleges c ORDER BY c.name`).all();
+  } else if (req.user.role === 'assistant') {
+    breakdown = db.prepare(`
+      SELECT f.id, f.name AS label,
+             (SELECT COUNT(*) FROM students s WHERE s.faculty_id = f.id AND s.program_id = ?) AS students,
+             (SELECT COUNT(*) FROM cases k JOIN students s ON s.id = k.student_id
+               WHERE s.faculty_id = f.id AND s.program_id = ? AND k.status != 'resolved') AS active_cases
+        FROM users f WHERE f.role = 'faculty' AND f.college_id = ? ORDER BY f.name`)
+      .all(req.user.program_id ?? -1, req.user.program_id ?? -1, req.user.college_id ?? -1)
+      .filter((r) => r.students > 0);
+  }
+  res.json({ stats, breakdown });
+});
+
+// ---------- Errors ----------
+app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found')));
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 5 MB' : err.message });
+  const status = err.status || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server' : err.message });
+});
+
+ensureAdmin();
+const PORT = Number(process.env.PORT || 4000);
+app.listen(PORT, '0.0.0.0', () => {
+  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
+  console.log(`Counselling API listening on http://localhost:${PORT}${lan ? ` and http://${lan.address}:${PORT}` : ''}`);
+});

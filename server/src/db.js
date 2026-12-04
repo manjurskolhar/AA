@@ -1,0 +1,110 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const dataDir = process.env.DATA_DIR || path.join(here, '..', 'data');
+fs.mkdirSync(dataDir, { recursive: true });
+
+export const db = new DatabaseSync(path.join(dataDir, 'counselling.db'));
+db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS colleges (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS programs (
+  id INTEGER PRIMARY KEY,
+  college_id INTEGER NOT NULL REFERENCES colleges(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (college_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone TEXT,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'assistant', 'faculty')),
+  college_id INTEGER REFERENCES colleges(id) ON DELETE SET NULL,
+  program_id INTEGER REFERENCES programs(id) ON DELETE SET NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS students (
+  id INTEGER PRIMARY KEY,
+  student_no TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  email TEXT,
+  phone TEXT,
+  level TEXT,
+  program_id INTEGER NOT NULL REFERENCES programs(id),
+  faculty_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- A concern raised about a student (e.g. low marks) that needs counselling.
+CREATE TABLE IF NOT EXISTS cases (
+  id INTEGER PRIMARY KEY,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  raised_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  course TEXT,
+  marks TEXT,
+  reason TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'scheduled', 'resolved')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Calls / attempts to reach the student.
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY,
+  case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('reached', 'no_answer', 'left_message', 'wrong_number')),
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+  id INTEGER PRIMARY KEY,
+  case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  faculty_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  scheduled_at TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'in_person' CHECK (mode IN ('in_person', 'phone', 'online')),
+  location TEXT,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'completed', 'cancelled', 'no_show')),
+  outcome TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_students_faculty ON students(faculty_id);
+CREATE INDEX IF NOT EXISTS idx_students_program ON students(program_id);
+CREATE INDEX IF NOT EXISTS idx_cases_student ON cases(student_id);
+CREATE INDEX IF NOT EXISTS idx_appts_case ON appointments(case_id);
+CREATE INDEX IF NOT EXISTS idx_appts_time ON appointments(scheduled_at);
+`);
+
+export function tx(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}

@@ -1,0 +1,114 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+/**
+ * API address: EXPO_PUBLIC_API_URL if set, otherwise the machine running the Expo dev server on port 4000
+ * (so a phone using Expo Go on the same Wi-Fi reaches the server without configuration).
+ */
+function resolveBaseUrl(): string {
+  const fromEnv = process.env.EXPO_PUBLIC_API_URL;
+  if (fromEnv) return fromEnv.replace(/\/$/, '');
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return `http://${window.location.hostname}:4000`;
+  const host = Constants.expoConfig?.hostUri?.split(':')[0];
+  return `http://${host || 'localhost'}:4000`;
+}
+
+export const BASE_URL = resolveBaseUrl();
+const TOKEN_KEY = 'counselling.token';
+
+export const tokenStore = {
+  get: () => (Platform.OS === 'web' ? AsyncStorage.getItem(TOKEN_KEY) : SecureStore.getItemAsync(TOKEN_KEY)),
+  set: (t: string) => (Platform.OS === 'web' ? AsyncStorage.setItem(TOKEN_KEY, t) : SecureStore.setItemAsync(TOKEN_KEY, t)),
+  clear: () => (Platform.OS === 'web' ? AsyncStorage.removeItem(TOKEN_KEY) : SecureStore.deleteItemAsync(TOKEN_KEY)),
+};
+
+let token: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+export const setToken = (t: string | null) => { token = t; };
+export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}/api${path}`, {
+      method,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body == null ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, `Cannot reach the server at ${BASE_URL}. Check it is running and on the same network.`);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) onUnauthorized?.();
+    throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body ?? {}),
+  del: <T>(path: string) => request<T>('DELETE', path),
+  upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
+};
+
+export const qs = (params: Record<string, string | number | undefined | null>) => {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+};
+
+// ---------- Types ----------
+export type Role = 'admin' | 'assistant' | 'faculty';
+export interface User {
+  id: number; name: string; email: string; phone?: string | null; role: Role;
+  college_id?: number | null; program_id?: number | null; college_name?: string | null; program_name?: string | null;
+  active: boolean; student_count?: number;
+}
+export interface College { id: number; name: string; program_count: number }
+export interface Program { id: number; college_id: number; name: string; code: string; college_name: string; student_count: number }
+export interface Student {
+  id: number; student_no: string; name: string; email?: string | null; phone?: string | null; level?: string | null;
+  program_id: number; program_name: string; program_code: string; college_id: number; college_name: string;
+  faculty_id?: number | null; faculty_name?: string | null; open_cases: number;
+}
+export type CaseStatus = 'open' | 'scheduled' | 'resolved';
+export type Priority = 'low' | 'normal' | 'high';
+export interface Case {
+  id: number; student_id: number; student_name: string; student_no: string; student_phone?: string | null;
+  student_email?: string | null; program_code: string; course?: string | null; marks?: string | null; reason: string;
+  priority: Priority; status: CaseStatus; raised_by_name?: string | null; faculty_name?: string | null;
+  next_appointment?: string | null; created_at: string;
+}
+export type ContactOutcome = 'reached' | 'no_answer' | 'left_message' | 'wrong_number';
+export interface Contact { id: number; case_id: number; outcome: ContactOutcome; note?: string | null; user_name?: string; created_at: string }
+export type ApptStatus = 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+export type ApptMode = 'in_person' | 'phone' | 'online';
+export interface Appointment {
+  id: number; case_id: number; student_id: number; student_name: string; student_no: string; student_phone?: string | null;
+  program_code: string; faculty_name?: string | null; scheduled_at: string; mode: ApptMode; location?: string | null;
+  notes?: string | null; status: ApptStatus; outcome?: string | null; case_reason: string; course?: string | null; marks?: string | null;
+}
+export interface CaseDetail extends Case { contacts: Contact[]; appointments: Appointment[] }
+export interface StudentDetail extends Student { cases: Case[]; contacts: Contact[]; appointments: Appointment[] }
+export interface UploadSummary {
+  total: number; created: number; updated: number; skipped: number; dry_run: boolean;
+  errors: { row: number; student_no: string; message: string }[];
+}
+export interface Dashboard {
+  stats: { students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
+  breakdown: { id: number; label: string; students: number; active_cases: number }[];
+}
