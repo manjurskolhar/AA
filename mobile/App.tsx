@@ -30,7 +30,7 @@ function Tabs() {
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home' }} />
-      <Tab.Screen name="StudentsTab" component={StudentsScreen} options={{ title: user?.role === 'faculty' ? 'My students' : 'Students' }} />
+      <Tab.Screen name="StudentsTab" component={StudentsScreen} options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students' }} />
       <Tab.Screen name="CasesTab" component={CasesScreen} options={{ title: 'Concerns' }} />
       <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments' }} />
       <Tab.Screen name="MoreTab" component={MoreScreen} options={{ title: user?.role === 'faculty' ? 'Profile' : 'Manage' }} />
@@ -50,7 +50,7 @@ function Root() {
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
           <Stack.Screen name="StudentDetail" component={StudentDetailScreen} options={{ title: 'Student' }} />
           <Stack.Screen name="AddStudent" component={AddStudentScreen} options={{ title: 'Add student' }} />
-          <Stack.Screen name="UploadStudents" component={UploadStudentsScreen} options={{ title: 'Upload student list' }} />
+          <Stack.Screen name="UploadStudents" component={UploadStudentsScreen} options={{ title: 'Upload advisees' }} />
           <Stack.Screen name="CaseDetail" component={CaseDetailScreen} options={{ title: 'Concern' }} />
           <Stack.Screen name="RaiseCase" component={RaiseCaseScreen} options={{ title: 'Raise concern' }} />
           <Stack.Screen name="ScheduleAppointment" component={ScheduleAppointmentScreen} options={{ title: 'Schedule' }} />

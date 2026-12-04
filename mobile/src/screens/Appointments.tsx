@@ -108,7 +108,7 @@ export function AppointmentDetailScreen({ route, navigation }: any) {
           <Row label="When" value={formatDateTime(a.scheduled_at)} />
           <Row label="Type" value={humanize(a.mode)} />
           <Row label={a.mode === 'online' ? 'Link' : 'Location'} value={a.location} />
-          <Row label="Faculty" value={a.faculty_name} />
+          <Row label="Advisor" value={a.faculty_name} />
           <Row label="Course" value={a.course} />
           <Row label="Marks" value={a.marks} />
           <Row label="Concern" value={a.case_reason} />

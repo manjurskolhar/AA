@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { FlatList, RefreshControl, Text, View } from 'react-native';
-import { api, Appointment, ApptMode, Case, CaseDetail, CaseStatus, ContactOutcome, Priority, qs } from '../api';
+import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import {
+  api, Appointment, ApptMode, Case, CaseDetail, CaseStatus, CATEGORIES, Category, categoryLabel, ContactOutcome,
+  LookupStudent, Priority, qs,
+} from '../api';
 import { useAuth } from '../auth';
 import { ContactButtons, DateTimeField } from '../components';
 import {
@@ -15,16 +18,37 @@ const STATUS_FILTERS: { value: CaseStatus | 'active'; label: string }[] = [
   { value: 'resolved', label: 'Resolved' },
 ];
 
+/** What a course teacher sees for a concern they raised. */
+const RAISED_STATUS: Record<CaseStatus, string> = {
+  open: 'Waiting for advisor',
+  scheduled: 'Counselling booked',
+  resolved: 'Counselled',
+};
+
 export function CasesScreen({ navigation }: any) {
   const { user } = useAuth();
+  const [view, setView] = useState<'advisees' | 'raised'>('advisees');
   const [filter, setFilter] = useState<CaseStatus | 'active'>('active');
+  const raised = view === 'raised';
   const list = useLoad(
-    () => api.get<Case[]>(`/cases${qs(filter === 'active' ? { active: 1 } : { status: filter })}`),
-    [filter],
+    () => api.get<Case[]>(`/cases${qs({
+      raised: raised ? 1 : undefined,
+      ...(filter === 'active' ? { active: 1 } : { status: filter }),
+    })}`),
+    [filter, raised],
   );
   return (
     <View style={styles.screen}>
       <View style={{ padding: 12, paddingBottom: 0 }}>
+        {user?.role === 'faculty' ? (
+          <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+            <View style={{ flex: 1, marginBottom: -14 }}>
+              <Choice options={[{ value: 'advisees', label: 'My advisees' }, { value: 'raised', label: 'I raised' }]}
+                value={view} onChange={setView} />
+            </View>
+            <Button title="+ Raise" small onPress={() => navigation.navigate('RaiseCase', {})} />
+          </View>
+        ) : null}
         <Choice options={STATUS_FILTERS} value={filter} onChange={setFilter} />
       </View>
       <ErrorText text={list.error} />
@@ -34,23 +58,30 @@ export function CasesScreen({ navigation }: any) {
         contentContainerStyle={{ padding: 12, paddingTop: 0 }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
-          <Empty text={filter === 'active' ? 'No students waiting for counselling. Raise a concern from a student profile.' : 'Nothing here.'} />
+          <Empty text={raised
+            ? 'You have not raised any concerns. Tap "+ Raise" when a student in your course is struggling.'
+            : filter === 'active' ? 'None of your advisees need counselling right now.' : 'Nothing here.'} />
         )}
         renderItem={({ item: k }) => (
           <Card onPress={() => navigation.navigate('CaseDetail', { id: k.id })}>
             <View style={styles.rowBetween}>
               <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>{k.student_name}</Text>
-              {k.priority === 'high' ? <Badge value="high" label="High" /> : null}
-              <Badge value={k.status} label={k.status === 'open' ? 'To call' : undefined} />
+              <Badge value={k.category === 'failed' || k.priority === 'high' ? 'high' : 'normal'} label={categoryLabel(k.category)} />
+              <Badge value={k.status} label={k.limited ? RAISED_STATUS[k.status] : k.status === 'open' ? 'To call' : undefined} />
             </View>
             <Text style={styles.sub} numberOfLines={1}>
               {k.student_no} - {k.program_code}{k.course ? ` - ${k.course}` : ''}{k.marks ? ` (${k.marks})` : ''}
             </Text>
-            <Text style={[styles.sub, { color: colors.text }]} numberOfLines={2}>{k.reason}</Text>
+            {k.reason && k.reason !== categoryLabel(k.category)
+              ? <Text style={[styles.sub, { color: colors.text }]} numberOfLines={2}>{k.reason}</Text> : null}
             {k.next_appointment ? (
               <Text style={{ color: colors.warn, marginTop: 4, fontWeight: '600' }}>Appointment {formatDateTime(k.next_appointment)}</Text>
             ) : null}
-            {user?.role !== 'faculty' && k.faculty_name ? <Text style={styles.hint}>Faculty: {k.faculty_name}</Text> : null}
+            <Text style={styles.hint}>
+              {raised
+                ? `Advisor: ${k.faculty_name || 'not assigned'}`
+                : `Raised by ${k.raised_by === user?.id ? 'you' : k.raised_by_name || 'unknown'}${user?.role !== 'faculty' && k.faculty_name ? ` - Advisor: ${k.faculty_name}` : ''}`}
+            </Text>
           </Card>
         )}
       />
@@ -91,31 +122,53 @@ export function CaseDetailScreen({ route, navigation }: any) {
     } catch (e: any) { notify('Could not update', e.message); }
   };
 
+  const summary = (
+    <Card>
+      <View style={styles.rowBetween}>
+        <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text, flex: 1 }}>{c.student_name}</Text>
+        <Badge value={c.status} label={c.limited ? RAISED_STATUS[c.status] : undefined} />
+      </View>
+      <Text style={styles.sub}>{c.student_no} - {c.program_code}</Text>
+      <View style={{ marginTop: 10 }}>
+        <Row label="Reason" value={categoryLabel(c.category)} />
+        <Row label="Course" value={c.course} />
+        <Row label="Marks" value={c.marks} />
+        <Row label="Details" value={c.reason !== categoryLabel(c.category) ? c.reason : null} />
+        <Row label="Priority" value={humanize(c.priority)} />
+        <Row label="Raised" value={`${formatDate(c.created_at)}${c.raised_by_name ? ` by ${c.raised_by_name}` : ''}`} />
+        <Row label="Advisor" value={c.faculty_name || 'Not assigned'} />
+        {c.next_appointment ? <Row label="Counselling" value={formatDateTime(c.next_appointment)} /> : null}
+      </View>
+      {!c.limited ? <ContactButtons phone={c.student_phone} email={c.student_email} /> : null}
+    </Card>
+  );
+
+  // Course teacher who raised it: status only; the advisor handles the student.
+  if (c.limited) {
+    return (
+      <Screen>
+        {summary}
+        <Text style={[styles.hint, { textAlign: 'center', marginTop: 8 }]}>
+          {c.faculty_name ? `${c.faculty_name} (the student's advisor)` : "The student's advisor"} will contact the student and
+          arrange counselling. The status here updates as they do.
+        </Text>
+      </Screen>
+    );
+  }
+
+  const appointments = c.appointments || [];
+  const contacts = c.contacts || [];
   return (
     <Screen>
-      <Card>
-        <View style={styles.rowBetween}>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text, flex: 1 }}>{c.student_name}</Text>
-          <Badge value={c.status} />
-        </View>
-        <Text style={styles.sub}>{c.student_no} - {c.program_code}</Text>
-        <View style={{ marginTop: 10 }}>
-          <Row label="Course" value={c.course} />
-          <Row label="Marks" value={c.marks} />
-          <Row label="Concern" value={c.reason} />
-          <Row label="Priority" value={humanize(c.priority)} />
-          <Row label="Raised" value={`${formatDate(c.created_at)}${c.raised_by_name ? ` by ${c.raised_by_name}` : ''}`} />
-        </View>
-        <ContactButtons phone={c.student_phone} email={c.student_email} />
-      </Card>
+      {summary}
 
       {c.status !== 'resolved' ? (
         <Button title="Schedule counselling appointment" onPress={() => navigation.navigate('ScheduleAppointment', { caseId: c.id, studentName: c.student_name })} />
       ) : null}
 
       <SectionTitle>Appointments</SectionTitle>
-      {c.appointments.length === 0 ? <Empty text="No appointment yet." /> : null}
-      {c.appointments.map((a: Appointment) => (
+      {appointments.length === 0 ? <Empty text="No appointment yet." /> : null}
+      {appointments.map((a: Appointment) => (
         <Card key={a.id} onPress={() => navigation.navigate('AppointmentDetail', { id: a.id })}>
           <View style={styles.rowBetween}>
             <Text style={[styles.title, { fontSize: 15 }]}>{formatDateTime(a.scheduled_at)}</Text>
@@ -136,7 +189,7 @@ export function CaseDetailScreen({ route, navigation }: any) {
           </>
         ) : null}
       </Card>
-      {c.contacts.map((ct) => (
+      {contacts.map((ct) => (
         <View key={ct.id} style={{ paddingVertical: 6, paddingHorizontal: 4 }}>
           <Text style={{ color: colors.text, fontWeight: '600' }}>
             {humanize(ct.outcome)} <Text style={styles.hint}>- {formatDateTime(ct.created_at)}{ct.user_name ? `, ${ct.user_name}` : ''}</Text>
@@ -157,34 +210,82 @@ const PRIORITIES: { value: Priority; label: string }[] = [
   { value: 'low', label: 'Low' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' },
 ];
 
+/** Find any student in the university by ID or name. */
+function StudentSearch({ onPick }: { onPick: (s: LookupStudent) => void }) {
+  const [q, setQ] = useState('');
+  const results = useLoad(() => api.get<LookupStudent[]>(`/students/lookup${qs({ q })}`), [q]);
+  return (
+    <View>
+      <Text style={styles.label}>Student *</Text>
+      <TextInput value={q} onChangeText={setQ} placeholder="Type student ID or name" placeholderTextColor="#9AA4AF"
+        style={styles.input} autoCapitalize="none" autoFocus />
+      <Text style={styles.hint}>Any student in the university, e.g. from your course class list.</Text>
+      <View style={{ marginTop: 8 }}>
+        {q.trim().length >= 2 && results.data?.length === 0 && !results.loading ? <Empty text="No student found." /> : null}
+        {(results.data || []).map((s) => (
+          <Pressable key={s.id} onPress={() => onPick(s)} style={({ pressed }) => [styles.card, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.title}>{s.name}</Text>
+            <Text style={styles.sub}>{s.student_no} - {s.program_code} - {s.college_name}</Text>
+            <Text style={styles.hint}>Advisor: {s.faculty_name || 'not assigned'}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function RaiseCaseScreen({ route, navigation }: any) {
-  const { studentId, studentName } = route.params;
+  const params = route.params || {};
+  const [student, setStudent] = useState<{ id: number; name: string; student_no?: string; advisor?: string | null } | null>(
+    params.studentId ? { id: params.studentId, name: params.studentName } : null,
+  );
+  const [category, setCategory] = useState<Category | null>(null);
   const [course, setCourse] = useState('');
   const [marks, setMarks] = useState('');
   const [reason, setReason] = useState('');
-  const [priority, setPriority] = useState<Priority>('normal');
+  const [priority, setPriority] = useState<Priority | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (!student) {
+    return (
+      <Screen>
+        <StudentSearch onPick={(s) => setStudent({ id: s.id, name: s.name, student_no: s.student_no, advisor: s.faculty_name })} />
+      </Screen>
+    );
+  }
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const k = await api.post<Case>('/cases', { student_id: studentId, course, marks, reason, priority });
+      const k = await api.post<Case>('/cases', {
+        student_id: student.id, category, course, marks, reason, priority: priority || undefined,
+      });
       navigation.replace('CaseDetail', { id: k.id });
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
 
+  const needsDetails = category === 'other' && !reason.trim();
   return (
     <Screen>
-      <Text style={[styles.title, { marginBottom: 14 }]}>Concern about {studentName}</Text>
+      <Card style={styles.rowBetween as any}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>{student.name}</Text>
+          {student.student_no ? <Text style={styles.sub}>{student.student_no}</Text> : null}
+          {student.advisor ? <Text style={styles.hint}>Advisor: {student.advisor}</Text> : null}
+        </View>
+        {!params.studentId ? <Button title="Change" small variant="ghost" onPress={() => setStudent(null)} /> : null}
+      </Card>
       <ErrorText text={error} />
+      <Choice label="Reason *" options={CATEGORIES} value={category} onChange={setCategory} />
       <Field label="Course" value={course} onChangeText={setCourse} placeholder="e.g. MATH 101 Calculus" />
       <Field label="Marks" value={marks} onChangeText={setMarks} placeholder="e.g. 8/30 in midterm" />
-      <Field label="What is the problem? *" value={reason} onChangeText={setReason} multiline
-        placeholder="e.g. Low marks in midterm, absent from several lectures" />
-      <Choice label="Priority" options={PRIORITIES} value={priority} onChange={setPriority} />
-      <Button title="Raise concern" onPress={save} loading={busy} disabled={!reason.trim()} />
+      <Field label={category === 'other' ? 'Describe the problem *' : 'Details (optional)'} value={reason} onChangeText={setReason}
+        multiline placeholder="e.g. Absent from 5 lectures, did not submit lab 3" />
+      <Choice label="Priority" options={PRIORITIES} value={priority ?? (category === 'failed' ? 'high' : 'normal')} onChange={setPriority} />
+      <Button title="Send to advisor" onPress={save} loading={busy} disabled={!category || needsDetails} />
+      <Text style={[styles.hint, { textAlign: 'center' }]}>The student's advisor will contact them and arrange counselling.</Text>
     </Screen>
   );
 }

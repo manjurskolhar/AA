@@ -51,9 +51,9 @@ export function StudentsScreen({ navigation }: any) {
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>
-            <Empty text={q ? 'No students match your search.' : 'No students yet.'} />
+            <Empty text={q ? 'No students match your search.' : user?.role === 'faculty' ? 'You have no advisees yet.' : 'No students yet.'} />
             {!q && user?.role === 'faculty' ? (
-              <Button title="Upload your student list (Excel)" onPress={() => navigation.navigate('UploadStudents')} />
+              <Button title="Upload your advisees (Excel)" onPress={() => navigation.navigate('UploadStudents')} />
             ) : null}
           </View>
         )}
@@ -64,7 +64,7 @@ export function StudentsScreen({ navigation }: any) {
               {s.open_cases ? <Badge value="open" label={`${s.open_cases} open`} /> : null}
             </View>
             <Text style={styles.sub}>
-              {s.student_no} - {s.program_code}{user?.role !== 'faculty' && s.faculty_name ? ` - ${s.faculty_name}` : ''}
+              {s.student_no} - {s.program_code}{user?.role !== 'faculty' && s.faculty_name ? ` - Advisor: ${s.faculty_name}` : ''}
             </Text>
           </Card>
         )}
@@ -111,7 +111,7 @@ export function StudentDetailScreen({ route, navigation }: any) {
           <Row label="Level" value={s.level} />
           <Row label="Phone" value={s.phone} />
           <Row label="Email" value={s.email} />
-          <Row label="Faculty" value={s.faculty_name} />
+          <Row label="Advisor" value={s.faculty_name} />
         </View>
         <ContactButtons phone={s.phone} email={s.email} />
       </Card>
@@ -144,7 +144,7 @@ export function StudentDetailScreen({ route, navigation }: any) {
 
       {user?.role !== 'faculty' && faculty.data?.length ? (
         <>
-          <SectionTitle>Assigned faculty</SectionTitle>
+          <SectionTitle>Advisor</SectionTitle>
           <Choice
             options={faculty.data.filter((f) => f.college_id === s.college_id && f.active).map((f) => ({ value: f.id, label: f.name }))}
             value={s.faculty_id ?? null} onChange={reassign}
@@ -160,7 +160,7 @@ export function StudentDetailScreen({ route, navigation }: any) {
 function FacultyChooser({ value, onChange }: { value: number | null; onChange: (id: number) => void }) {
   const fac = useLoad(() => api.get<User[]>('/users?role=faculty'));
   return (
-    <Choice label="Assign to faculty member" value={value}
+    <Choice label="Advisor (faculty member who counsels them)" value={value}
       options={(fac.data || []).filter((f) => f.active).map((f) => ({ value: f.id, label: f.name }))} onChange={onChange} />
   );
 }
@@ -263,10 +263,10 @@ export function UploadStudentsScreen({ navigation }: any) {
   return (
     <Screen>
       <Card>
-        <Text style={styles.title}>Upload your student list</Text>
+        <Text style={styles.title}>Upload your advisees</Text>
         <Text style={[styles.sub, { marginTop: 6 }]}>
           Use an Excel (.xlsx) or CSV file with columns: Student ID, Name, Program (code or name), and optionally Email, Phone, Level.
-          Students already in your list are updated, not duplicated.
+          These are the students you advise and counsel. Students already in your list are updated, not duplicated.
         </Text>
         <Button title="Download the Excel template" variant="ghost" onPress={() => Linking.openURL(templateUrl)} />
       </Card>

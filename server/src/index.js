@@ -226,6 +226,19 @@ app.get('/api/students', (req, res) => {
   res.json(db.prepare(`${STUDENT_SELECT} WHERE ${where.join(' AND ')} ORDER BY s.name LIMIT 1000`).all(...params));
 });
 
+// University-wide lookup so a course teacher can find any student; returns no contact details.
+app.get('/api/students/lookup', h((req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json([]);
+  res.json(db.prepare(`
+    SELECT s.id, s.student_no, s.name, p.code AS program_code, p.name AS program_name, c.name AS college_name,
+           f.name AS faculty_name, s.faculty_id
+      FROM students s JOIN programs p ON p.id = s.program_id JOIN colleges c ON c.id = p.college_id
+      LEFT JOIN users f ON f.id = s.faculty_id
+     WHERE s.student_no LIKE ? OR s.name LIKE ? ORDER BY s.student_no = ? DESC, s.name LIMIT 20`)
+    .all(`${q}%`, `%${q}%`, q));
+}));
+
 app.get('/api/students/:id', h((req, res) => {
   const student = getStudentForUser(req.user, req.params.id);
   const cases = db.prepare(`
@@ -355,16 +368,41 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
 }));
 
 // ---------- Cases (concerns raised about a student) ----------
+// Any faculty member who teaches a student may raise a concern; the student's advisor
+// (students.faculty_id) handles it. Raisers outside the advisor's scope get a status-only view.
+export const CATEGORIES = {
+  low_marks: 'Low marks', failed: 'Failed', absences: 'Absences',
+  missing_work: 'Missing work', behaviour: 'Behaviour', other: 'Other',
+};
+
 const CASE_SELECT = `
   SELECT k.*, s.name AS student_name, s.student_no, s.phone AS student_phone, s.email AS student_email,
-         p.code AS program_code, u.name AS raised_by_name, f.name AS faculty_name,
+         s.program_id AS student_program_id, s.faculty_id AS advisor_id,
+         p.code AS program_code, c.name AS college_name, u.name AS raised_by_name, f.name AS faculty_name,
          (SELECT MIN(a.scheduled_at) FROM appointments a WHERE a.case_id = k.id AND a.status = 'scheduled') AS next_appointment
     FROM cases k
     JOIN students s ON s.id = k.student_id
     JOIN programs p ON p.id = s.program_id
+    JOIN colleges c ON c.id = p.college_id
     LEFT JOIN users u ON u.id = k.raised_by
     LEFT JOIN users f ON f.id = s.faculty_id`;
 
+function inScope(user, k) {
+  if (user.role === 'admin') return true;
+  if (user.role === 'assistant') return k.student_program_id === user.program_id;
+  return k.advisor_id === user.id;
+}
+
+const LIMITED_FIELDS = ['id', 'student_id', 'student_name', 'student_no', 'program_code', 'college_name', 'course', 'marks',
+  'reason', 'category', 'priority', 'status', 'raised_by', 'raised_by_name', 'faculty_name', 'next_appointment', 'created_at', 'updated_at'];
+
+/** Full row for those who handle the case; status-only view for the course teacher who raised it. */
+function shapeCase(user, k) {
+  if (inScope(user, k)) return { ...k, limited: false };
+  return { ...Object.fromEntries(LIMITED_FIELDS.map((f) => [f, k[f]])), limited: true };
+}
+
+/** A case the user handles (advisor, program assistant admin, admin). */
 function getCaseForUser(user, id) {
   const scope = studentScope(user);
   const k = db.prepare(`${CASE_SELECT} WHERE k.id = ? AND ${scope.sql}`).get(id, ...scope.params);
@@ -372,33 +410,56 @@ function getCaseForUser(user, id) {
   return k;
 }
 
+/** A case the user handles or raised. */
+function readCase(user, id) {
+  const scope = studentScope(user);
+  const k = db.prepare(`${CASE_SELECT} WHERE k.id = ? AND (${scope.sql} OR k.raised_by = ?)`).get(id, ...scope.params, user.id);
+  if (!k) throw new HttpError(404, 'Case not found');
+  return k;
+}
+
 app.get('/api/cases', (req, res) => {
-  const scope = studentScope(req.user);
-  const where = [scope.sql];
-  const params = [...scope.params];
+  const where = [];
+  const params = [];
+  if (req.query.raised === '1') {
+    where.push('k.raised_by = ?');
+    params.push(req.user.id);
+  } else {
+    const scope = studentScope(req.user);
+    where.push(scope.sql);
+    params.push(...scope.params);
+  }
   if (req.query.status) { where.push('k.status = ?'); params.push(req.query.status); }
   else if (req.query.active === '1') where.push("k.status != 'resolved'");
   if (req.query.student_id) { where.push('k.student_id = ?'); params.push(req.query.student_id); }
-  res.json(db.prepare(`${CASE_SELECT} WHERE ${where.join(' AND ')}
-    ORDER BY CASE k.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, k.created_at DESC LIMIT 500`).all(...params));
+  const rows = db.prepare(`${CASE_SELECT} WHERE ${where.join(' AND ')}
+    ORDER BY CASE k.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, k.created_at DESC LIMIT 500`).all(...params);
+  res.json(rows.map((k) => shapeCase(req.user, k)));
 });
 
 app.get('/api/cases/:id', h((req, res) => {
-  const k = getCaseForUser(req.user, req.params.id);
+  const k = readCase(req.user, req.params.id);
+  if (!inScope(req.user, k)) return res.json(shapeCase(req.user, k));
   const contacts = db.prepare(`SELECT ct.*, u.name AS user_name FROM contacts ct LEFT JOIN users u ON u.id = ct.user_id
                                 WHERE ct.case_id = ? ORDER BY ct.created_at DESC`).all(k.id);
   const appointments = db.prepare(`SELECT a.*, u.name AS faculty_name FROM appointments a LEFT JOIN users u ON u.id = a.faculty_id
                                     WHERE a.case_id = ? ORDER BY a.scheduled_at DESC`).all(k.id);
-  res.json({ ...k, contacts, appointments });
+  res.json({ ...shapeCase(req.user, k), contacts, appointments });
 }));
 
 app.post('/api/cases', h((req, res) => {
-  required(req.body, 'student_id', 'reason');
-  const s = getStudentForUser(req.user, req.body.student_id);
-  const priority = ['low', 'normal', 'high'].includes(req.body.priority) ? req.body.priority : 'normal';
-  const r = db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, reason, priority) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(s.id, req.user.id, str(req.body.course, 120), str(req.body.marks, 40), str(req.body.reason, 2000), priority);
-  res.status(201).json(getCaseForUser(req.user, r.lastInsertRowid));
+  required(req.body, 'student_id', 'category');
+  const category = req.body.category;
+  if (!CATEGORIES[category]) throw new HttpError(400, 'Choose a reason');
+  if (category === 'other' && !str(req.body.reason)) throw new HttpError(400, 'Describe the problem');
+  const s = db.prepare('SELECT id, faculty_id FROM students WHERE id = ?').get(Number(req.body.student_id));
+  if (!s) throw new HttpError(404, 'Student not found');
+  const priority = ['low', 'normal', 'high'].includes(req.body.priority) ? req.body.priority
+    : category === 'failed' ? 'high' : 'normal';
+  const r = db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, category, reason, priority) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(s.id, req.user.id, str(req.body.course, 120), str(req.body.marks, 40), category,
+      str(req.body.reason, 2000) || CATEGORIES[category], priority);
+  res.status(201).json(shapeCase(req.user, readCase(req.user, r.lastInsertRowid)));
 }));
 
 app.put('/api/cases/:id', h((req, res) => {
@@ -503,6 +564,7 @@ app.get('/api/dashboard', (req, res) => {
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 
   const stats = {
+    raised_active: db.prepare("SELECT COUNT(*) n FROM cases WHERE raised_by = ? AND status != 'resolved'").get(req.user.id).n,
     students: one('SELECT COUNT(*) n FROM students s WHERE $SCOPE'),
     open_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'open'"),
     scheduled_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'scheduled'"),

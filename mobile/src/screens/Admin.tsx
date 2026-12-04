@@ -23,7 +23,7 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>Administration</SectionTitle>
           {item('Colleges and programs', 'Set up the colleges and the programs under them', 'Colleges')}
           {item('Assistant administrators', 'One per program, under each college', 'Users', { role: 'assistant' })}
-          {item('Faculty', 'Faculty members who counsel students', 'Users', { role: 'faculty' })}
+          {item('Faculty', 'Advisors and course teachers', 'Users', { role: 'faculty' })}
           {item('Administrators', 'People with full access', 'Users', { role: 'admin' })}
         </>
       ) : null}
@@ -36,7 +36,7 @@ export function MoreScreen({ navigation }: any) {
       {user?.role === 'faculty' ? (
         <>
           <SectionTitle>Students</SectionTitle>
-          {item('Upload student list', 'Import your students from an Excel sheet', 'UploadStudents')}
+          {item('Upload my advisees', 'Import the students you counsel from an Excel sheet', 'UploadStudents')}
         </>
       ) : null}
       <SectionTitle>Account</SectionTitle>
@@ -68,7 +68,7 @@ export function UsersScreen({ route, navigation }: any) {
           <Text style={styles.sub}>{u.email}</Text>
           <Text style={styles.sub}>
             {[u.program_name, u.college_name].filter(Boolean).join(' - ')}
-            {role === 'faculty' ? `${u.college_name ? ' - ' : ''}${u.student_count} students` : ''}
+            {role === 'faculty' ? `${u.college_name ? ' - ' : ''}${u.student_count} advisees` : ''}
           </Text>
         </Card>
       ))}

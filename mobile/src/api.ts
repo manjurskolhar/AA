@@ -86,10 +86,22 @@ export interface Student {
   faculty_id?: number | null; faculty_name?: string | null; open_cases: number;
 }
 export type CaseStatus = 'open' | 'scheduled' | 'resolved';
+export type Category = 'low_marks' | 'failed' | 'absences' | 'missing_work' | 'behaviour' | 'other';
+export const CATEGORIES: { value: Category; label: string }[] = [
+  { value: 'low_marks', label: 'Low marks' }, { value: 'failed', label: 'Failed' }, { value: 'absences', label: 'Absences' },
+  { value: 'missing_work', label: 'Missing work' }, { value: 'behaviour', label: 'Behaviour' }, { value: 'other', label: 'Other' },
+];
+export const categoryLabel = (c?: string | null) => CATEGORIES.find((x) => x.value === c)?.label || 'Other';
+/** Minimal student record from the university-wide lookup (no contact details). */
+export interface LookupStudent {
+  id: number; student_no: string; name: string; program_code: string; program_name: string; college_name: string;
+  faculty_name?: string | null; faculty_id?: number | null;
+}
 export type Priority = 'low' | 'normal' | 'high';
 export interface Case {
   id: number; student_id: number; student_name: string; student_no: string; student_phone?: string | null;
-  student_email?: string | null; program_code: string; course?: string | null; marks?: string | null; reason: string;
+  student_email?: string | null; program_code: string; college_name?: string; course?: string | null; marks?: string | null; reason: string;
+  category: Category; raised_by?: number | null; limited: boolean;
   priority: Priority; status: CaseStatus; raised_by_name?: string | null; faculty_name?: string | null;
   next_appointment?: string | null; created_at: string;
 }
@@ -102,13 +114,14 @@ export interface Appointment {
   program_code: string; faculty_name?: string | null; scheduled_at: string; mode: ApptMode; location?: string | null;
   notes?: string | null; status: ApptStatus; outcome?: string | null; case_reason: string; course?: string | null; marks?: string | null;
 }
-export interface CaseDetail extends Case { contacts: Contact[]; appointments: Appointment[] }
+/** contacts/appointments are absent for the status-only view a course teacher gets. */
+export interface CaseDetail extends Case { contacts?: Contact[]; appointments?: Appointment[] }
 export interface StudentDetail extends Student { cases: Case[]; contacts: Contact[]; appointments: Appointment[] }
 export interface UploadSummary {
   total: number; created: number; updated: number; skipped: number; dry_run: boolean;
   errors: { row: number; student_no: string; message: string }[];
 }
 export interface Dashboard {
-  stats: { students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
+  stats: { raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
   breakdown: { id: number; label: string; students: number; active_cases: number }[];
 }

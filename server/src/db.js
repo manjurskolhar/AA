@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS cases (
   raised_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   course TEXT,
   marks TEXT,
+  category TEXT NOT NULL DEFAULT 'other',
   reason TEXT NOT NULL,
   priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high')),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'scheduled', 'resolved')),
@@ -96,6 +97,10 @@ CREATE INDEX IF NOT EXISTS idx_cases_student ON cases(student_id);
 CREATE INDEX IF NOT EXISTS idx_appts_case ON appointments(case_id);
 CREATE INDEX IF NOT EXISTS idx_appts_time ON appointments(scheduled_at);
 `);
+
+// Migrations for databases created before a column existed.
+const caseCols = db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name);
+if (!caseCols.includes('category')) db.exec("ALTER TABLE cases ADD COLUMN category TEXT NOT NULL DEFAULT 'other'");
 
 export function tx(fn) {
   db.exec('BEGIN');

@@ -37,17 +37,20 @@ export default function HomeScreen({ navigation }: any) {
 
       {s ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-          <Stat label="Students" value={s.students} onPress={() => goTab('StudentsTab')} />
+          <Stat label={user?.role === 'faculty' ? 'My advisees' : 'Students'} value={s.students} onPress={() => goTab('StudentsTab')} />
           <Stat label="Need counselling" value={s.open_cases} tone={colors.danger} onPress={() => goTab('CasesTab')} />
           <Stat label="Appointments ahead" value={s.upcoming_appointments} tone={colors.warn} onPress={() => goTab('AppointmentsTab')} />
           <Stat label="Counselled this month" value={s.completed_this_month} tone={colors.ok} />
+          {user?.role === 'faculty' ? (
+            <Stat label="Concerns I raised (open)" value={s.raised_active} onPress={() => goTab('CasesTab')} />
+          ) : null}
         </View>
       ) : null}
 
       {user?.role === 'faculty' ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-          <Button title="Upload student list" style={{ flex: 1 }} onPress={() => navigation.navigate('UploadStudents')} />
-          <Button title="Raise concern" variant="secondary" style={{ flex: 1 }} onPress={() => goTab('StudentsTab')} />
+          <Button title="Upload my advisees" style={{ flex: 1 }} onPress={() => navigation.navigate('UploadStudents')} />
+          <Button title="Raise concern" variant="secondary" style={{ flex: 1 }} onPress={() => navigation.navigate('RaiseCase', {})} />
         </View>
       ) : null}
 

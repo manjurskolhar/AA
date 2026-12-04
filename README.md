@@ -8,21 +8,30 @@ raise a concern, call the student, book a counselling appointment, and record th
 
 | Role | Belongs to | Can do |
 |---|---|---|
-| **Administrator** | whole university | Set up colleges and programs, create assistant admins and faculty, see every student, concern and appointment, reassign students |
-| **Assistant Administrator** | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; reassign students between faculty |
-| **Faculty** | one college | Upload their student list (Excel), add students, raise concerns, call/SMS/WhatsApp/email students, book and complete appointments |
+| **Administrator** | whole university | Set up colleges and programs, create assistant admins and faculty, see every student, concern and appointment, change a student's advisor |
+| **Assistant Administrator** | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
+| **Faculty** | one college | Acts in two ways (below) |
 
-Students are not app users. Each student belongs to a program and is assigned to one faculty member.
+A faculty member is both:
+
+- **Advisor:** uploads the Excel list of the students they advise and counsel (their *advisees*). They receive every concern about an advisee,
+  call the student, book the counselling appointment and record the outcome.
+- **Course teacher:** teaches students from any program or college. When a student does badly in their course they
+  **raise a concern** (find the student by ID or name; reason: Low marks, Failed, Absences, Missing work, Behaviour, Other).
+  The concern goes to that student's advisor. The teacher sees only its status (*Waiting for advisor*, *Counselling booked*, *Counselled*)
+  under **Concerns > I raised**, not the student's contact details or the advisor's notes.
+
+Students are not app users. Each student belongs to a program and has one advisor.
 
 ## Workflow
 
 1. Admin creates colleges and programs (each program has a short **code**, e.g. `CS`), then the assistant admin and faculty accounts.
-2. Faculty open **Upload student list**, download the template, fill it in, and upload it.
+2. Each advisor opens **Upload my advisees**, downloads the template, fills it in, and uploads it.
    The app first **checks** the file and lists any problem rows, then imports.
-3. When a student is struggling, the faculty member opens the student and taps **Raise a concern** (course, marks, reason, priority).
-4. From the concern they **call** the student (one tap), log the call result, and **schedule an appointment** (in person / phone / online).
+3. A course teacher taps **Raise concern**, finds the student, picks the reason, and adds course and marks.
+4. The advisor sees it under **Concerns > My advisees**, **calls** the student (one tap), logs the call, and **schedules an appointment**.
 5. After the session they mark it **Counselled** (with notes), **Student did not come**, or **Cancelled**.
-   Counselled without a follow-up marks the concern resolved.
+   Counselled without a follow-up marks the concern resolved, and the teacher sees *Counselled*.
 
 ### Excel format
 

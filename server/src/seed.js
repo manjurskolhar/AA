@@ -50,11 +50,12 @@ function seedDemo() {
     const s3 = student('441000103', 'Khalid Saeed', is, f1, '+966511111103');
     student('441000104', 'Lina Mahmoud', cs, f2, '+966511111104');
 
-    const kase = (s, by, course, marks, reason, priority, status) =>
-      db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, reason, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(s, by, course, marks, reason, priority, status).lastInsertRowid;
-    kase(s1, f1, 'CSC 212 Data Structures', '9/30', 'Low midterm score, missed two labs', 'high', 'open');
-    const k2 = kase(s3, f1, 'IS 230 Databases', '12/30', 'Marks dropped sharply since week 5', 'normal', 'scheduled');
+    // Concerns are raised by course teachers; the student's advisor handles them.
+    const kase = (s, by, course, marks, category, reason, priority, status) =>
+      db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, category, reason, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(s, by, course, marks, category, reason, priority, status).lastInsertRowid;
+    kase(s1, f2, 'CSC 212 Data Structures', '9/30', 'low_marks', 'Low midterm score, missed two labs', 'high', 'open');
+    const k2 = kase(s3, f1, 'IS 230 Databases', '12/30', 'low_marks', 'Marks dropped sharply since week 5', 'normal', 'scheduled');
     const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
     tomorrow.setHours(10, 0, 0, 0);
     db.prepare("INSERT INTO appointments (case_id, faculty_id, scheduled_at, mode, location) VALUES (?, ?, ?, 'in_person', 'Office 2-115')")
