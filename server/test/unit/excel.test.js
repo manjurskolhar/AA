@@ -2,7 +2,9 @@ import '../helpers/env.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { parseStudentSheet, buildTemplate, buildRosterTemplate } from '../../src/excel.js';
+import fs from 'node:fs';
+import { parseStudentSheet, buildTemplate, buildRosterTemplate, norm } from '../../src/excel.js';
+import { cp1256, makePdf, uniPdf } from '../helpers/fixtures.js';
 
 async function xlsx(rows, { sheets = 1 } = {}) {
   const wb = new ExcelJS.Workbook();
@@ -66,13 +68,13 @@ describe('parseStudentSheet', () => {
     assert.equal(rows.length, 1);
   });
   it('requires Student ID and Name for advisee lists', async () => {
-    await assert.rejects(parseStudentSheet(await xlsx([['Student ID', 'Program'], ['1', 'CS']]), 'x.xlsx'), /"Student ID" and "Name"/);
+    await assert.rejects(parseStudentSheet(await xlsx([['Student ID', 'Program'], ['1', 'CS']]), 'x.xlsx'), /Student ID \(or ID\) column and a Name column/);
     await assert.rejects(parseStudentSheet(await xlsx([['Name'], ['A']]), 'x.xlsx'), /header row/);
   });
   it('needs only Student ID for course lists', async () => {
     const { rows } = await parseStudentSheet(await xlsx([['ID'], ['441000008']]), 'x.xlsx', { requireName: false });
     assert.equal(rows[0].student_no, '441000008');
-    await assert.rejects(parseStudentSheet(await xlsx([['Name'], ['A']]), 'x.xlsx', { requireName: false }), /"Student ID" column/);
+    await assert.rejects(parseStudentSheet(await xlsx([['Name'], ['A']]), 'x.xlsx', { requireName: false }), /needs a Student ID \(or ID\) column/);
   });
   it('rejects a file that is not a spreadsheet', async () => {
     await assert.rejects(parseStudentSheet(Buffer.from('not a zip file'), 'fake.xlsx'));
@@ -94,5 +96,89 @@ describe('templates', () => {
     const { rows } = await parseStudentSheet(Buffer.from(await buildRosterTemplate()), 'r.xlsx', { requireName: false });
     assert.equal(rows.length, 1);
     assert.ok(rows[0].student_no);
+  });
+});
+
+describe('university report formats', () => {
+  const FIX = new URL('../fixtures/', import.meta.url);
+  // The sample reports hold 45 made-up students; student i has these values.
+  const expected = (i) => ({
+    student_no: String(442000000 + i),
+    name: i % 7 === 0 ? 'Ali' : `Student Number ${i} Al-Example`,
+    campus: i % 2 ? 'Al-Ahsa' : 'Main Campus',
+    program: i % 3 ? 'Computer Science' : 'Information Systems',
+    college: 'College of Computer Sciences and Information Technology',
+    earned_hours: String((10 * i) % 140),
+    gpa: (2 + (i % 20) / 10).toFixed(2),
+    status: i % 9 ? 'Regular' : 'Academic Warning',
+  });
+  const checkAll = (rows) => {
+    assert.equal(rows.length, 45);
+    rows.forEach((r, k) => {
+      const want = expected(k + 1);
+      for (const f of Object.keys(want)) assert.equal(r[f], want[f], `student ${k + 1} ${f}`);
+    });
+  };
+
+  it('reads the HTML "Students Information" report, also when saved as .xls', async () => {
+    const buf = fs.readFileSync(new URL('students-report.html', FIX));
+    checkAll((await parseStudentSheet(buf, 'report.html')).rows);
+    checkAll((await parseStudentSheet(buf, 'report.xls')).rows);
+  });
+  it('reads the same report printed to PDF by Chrome (5 pages, wrapped cells, rows split by page breaks)', async () => {
+    const { rows, columns } = await parseStudentSheet(fs.readFileSync(new URL('students-report-chrome.pdf', FIX)), 'r.pdf');
+    assert.deepEqual(columns, ['student_no', 'name', 'campus', 'level', 'program', 'college', 'department', 'earned_hours', 'phone', 'gpa', 'status']);
+    checkAll(rows);
+  });
+  it('rebuilds a PDF table: wrapped headings, short and long names, wrapped cells, second page, footers', async () => {
+    const coll = ['College of Computer Sciences', 'and Information Technology'];
+    const pdf = uniPdf([
+      [['1', '442000001', 'Ali', 'Al-Ahsa', '5', 'Computer Science', coll, 'Computer Science', '98', '0501234567', '3.25', 'Regular'],
+        ['2', '442000002', 'Abdullah Mohammed Al-Qahtani', 'Al-Ahsa', '7', 'Information Systems', 'CCSIT', 'IS', '120', '0559876543', '4.10', 'Regular']],
+      [['3', '442000003', 'Sara Ali', 'Al-Ahsa', '3', 'Computer Science', 'CCSIT', 'CS', '45', '0533333333', '2.80', 'Warning']],
+    ]);
+    const { rows } = await parseStudentSheet(pdf, 'list.pdf');
+    assert.equal(rows.length, 3);
+    assert.deepEqual({ ...rows[0], _row: undefined }, {
+      _row: undefined, student_no: '442000001', name: 'Ali', campus: 'Al-Ahsa', level: '5', program: 'Computer Science',
+      college: 'College of Computer Sciences and Information Technology', department: 'Computer Science',
+      earned_hours: '98', phone: '0501234567', gpa: '3.25', status: 'Regular',
+    });
+    assert.equal(rows[1].name, 'Abdullah Mohammed Al-Qahtani');
+    assert.equal(rows[2].student_no, '442000003');
+    assert.equal(rows[2].status, 'Warning');
+  });
+  it('explains a PDF that is only a scanned image, and an old binary .xls', async () => {
+    await assert.rejects(parseStudentSheet(makePdf([[]]), 's.pdf'), /scanned image/);
+    const biff = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)]);
+    await assert.rejects(parseStudentSheet(biff, 'old.xls'), /Save As > Excel Workbook \(\.xlsx\)/);
+  });
+  it('reads Arabic headings in a Windows-Arabic CSV, with letter variants and a different separator', async () => {
+    const text = 'تقرير الطلاب\nالرقم الجامعى;اسم الطالب;التخصص;الجوال;المعدل التراكمى;الحالة;الساعات المكتسبة\n'
+      + '442000010;محمد أحمد;علوم الحاسب;0501112222;3.75;منتظم;64\n';
+    const { rows } = await parseStudentSheet(cp1256(text), 'arabic.csv');
+    assert.equal(rows.length, 1);
+    assert.deepEqual({ ...rows[0] }, {
+      _row: 3, student_no: '442000010', name: 'محمد أحمد', program: 'علوم الحاسب', phone: '0501112222',
+      gpa: '3.75', status: 'منتظم', earned_hours: '64',
+    });
+  });
+  it('finds the header deep in an .xlsx, on a later sheet, with Arabic headings and numeric cells', async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('Cover').addRow(['Kingdom of Saudi Arabia']);
+    const ws = wb.addWorksheet('Students');
+    for (let i = 0; i < 12; i++) ws.addRow([`Title line ${i}`]);
+    ws.addRow(['م', 'الرقم الجامعي', 'الاسم', 'المستوى', 'المعدل', 'الجوال']);
+    ws.addRow([1, 442000020, 'Huda', 4, 3.5, 966501234567]);
+    const { rows } = await parseStudentSheet(Buffer.from(await wb.xlsx.writeBuffer()), 'x.xlsx');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].student_no, '442000020');
+    assert.equal(rows[0].gpa, '3.5');
+    assert.equal(rows[0].phone, '966501234567');
+  });
+  it('compares names ignoring case, spacing and Arabic letter forms', () => {
+    assert.equal(norm('Earned  Hours'), norm('earned-hours'));
+    assert.equal(norm('الرقم الجامعى'), norm('الرقم الجامعي'));
+    assert.equal(norm('إدارة'), norm('اداره'));
   });
 });

@@ -127,7 +127,13 @@ export function AppointmentRow({ a, onPress, showAdvisor, showStatus, title }: {
   );
 }
 
-/** Tap-to-choose file area for Excel/CSV uploads. */
+/** File types the student-list uploads accept: Excel (.xlsx/.xls), PDF, CSV and web page exports. */
+export const STUDENT_LIST_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
+  'application/pdf', 'text/html', 'text/csv', 'text/comma-separated-values', 'text/plain',
+];
+
+/** Tap-to-choose file area for student-list uploads. */
 export function FilePickBox({ fileName, onPress }: { fileName?: string | null; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [{
@@ -135,8 +141,8 @@ export function FilePickBox({ fileName, onPress }: { fileName?: string | null; o
       padding: 18, alignItems: 'center', gap: 6, backgroundColor: fileName ? colors.okLight : '#FAFBFC',
     }, pressed && styles.pressed]}>
       <Icon name={fileName ? 'document-text' : 'cloud-upload-outline'} size={28} color={fileName ? colors.ok : colors.primary} />
-      <Text style={{ fontWeight: '600', color: fileName ? colors.ok : colors.primary, textAlign: 'center' }}>{fileName || 'Choose an Excel or CSV file'}</Text>
-      <Text style={styles.meta}>{fileName ? 'Tap to choose a different file' : '.xlsx or .csv, up to 5 MB'}</Text>
+      <Text style={{ fontWeight: '600', color: fileName ? colors.ok : colors.primary, textAlign: 'center' }}>{fileName || 'Choose the student list'}</Text>
+      <Text style={styles.meta}>{fileName ? 'Tap to choose a different file' : 'Excel, PDF, CSV or web page (.html), up to 5 MB'}</Text>
     </Pressable>
   );
 }

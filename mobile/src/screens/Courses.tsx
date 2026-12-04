@@ -6,7 +6,7 @@ import {
   Avatar, Badge, Button, Card, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Screen, SearchBar, SectionTitle, Step,
   Text, colors, confirm, notify, styles, useLoad,
 } from '../ui';
-import { FilePickBox, UploadSummaryCard } from '../components';
+import { FilePickBox, STUDENT_LIST_TYPES, UploadSummaryCard } from '../components';
 
 // ---------- My courses ----------
 export function CoursesScreen({ navigation }: any) {
@@ -207,7 +207,7 @@ export function RosterUploadScreen({ route, navigation }: any) {
 
   const pick = async () => {
     const res = await DocumentPicker.getDocumentAsync({
-      type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'],
+      type: STUDENT_LIST_TYPES,
       copyToCacheDirectory: true,
     });
     if (res.canceled || !res.assets?.[0]) return;
@@ -237,8 +237,9 @@ export function RosterUploadScreen({ route, navigation }: any) {
       <Card>
         <Step n={1} title="Prepare the class list">
           <Text style={styles.sub}>
-            A Student ID column is enough for students already in the system. For new students, add Name and Program
-            columns; they are added without an advisor until their advisor uploads them.
+            Use the class list from the university system as it is: Excel, PDF or web page. An ID column is enough
+            for students already in the system; new students need Name and Major (or Program) too, and are added
+            without an advisor until their advisor uploads them.
           </Text>
           <Button title="Download template" icon="download-outline" variant="secondary" small style={{ alignSelf: 'flex-start', marginTop: 10 }}
             onPress={() => Linking.openURL(`${BASE_URL}/api/public/roster-template`)} />

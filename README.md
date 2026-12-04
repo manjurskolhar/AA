@@ -46,12 +46,21 @@ Students are not app users. Each student belongs to a program and has one adviso
   and how many concerns have waited more than 7 days with no action. Tap an advisor to open their concerns.
 - Also under **Manage > Status**.
 
-### Excel format
+### Student list files
 
-First sheet, header row with at least `Student ID` and `Name`; also `Program` (code or name, must be a program in the faculty member's college),
-and optionally `Email`, `Phone`, `Level`. Common alternatives are recognised (`Student No`, `Full Name`, `Programme`, `Mobile`, ...).
-`.xlsx` and `.csv` are accepted. Re-uploading updates existing students instead of duplicating them;
-a student already assigned to another faculty member is reported, not moved.
+Upload the university's "Students Information" report as it is. Accepted: Excel (`.xlsx`), web-page exports
+(`.html`, and `.xls` files that are really web pages), PDF (text PDFs, not scans), and CSV/TSV (UTF-8 or Windows Arabic).
+A genuine old binary `.xls` gets a message asking to save it as `.xlsx`.
+
+The header row is found anywhere near the top, so titles above it are fine; repeated headers, totals and page
+numbers are skipped. Headings can be English or Arabic (`ID` / `الرقم الجامعي`, `Name` / `الاسم`, `Major` / `التخصص`,
+`Mobile` / `الجوال`, `GPA` / `المعدل`, `Earned Hours`, `Status`, `Campus`, `Department`, `Level`, `Email`).
+`ID` and `Name` are required. `Major` (or `Program`/`Department`) is matched to the college's programs by name or code;
+without one, the assistant's own program or the college's only program is used. GPA, earned hours, status, campus,
+major and department are kept on the student record.
+
+Re-uploading updates existing students instead of duplicating them; a student already assigned to another faculty
+member is reported, not moved.
 
 ## Running it
 

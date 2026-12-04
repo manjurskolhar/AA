@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, tx } from './db.js';
 import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
-import { parseStudentSheet, buildTemplate, buildRosterTemplate } from './excel.js';
+import { parseStudentSheet, buildTemplate, buildRosterTemplate, norm } from './excel.js';
 import { ensureAdmin } from './seed.js';
 import {
   audit, clearLoginFailures, corsOptions, loginLockedFor, passwordProblem, rateLimit, recordLoginFailure, securityHeaders,
@@ -313,12 +313,36 @@ function facultyFor(user, requestedId) {
   return f;
 }
 
-function findProgram(collegeId, value) {
-  const v = str(value, 200);
-  if (!v) return null;
-  return db.prepare(`SELECT * FROM programs WHERE college_id = ? AND (code = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)`)
-    .get(collegeId, v, v);
+/**
+ * Match a program from a sheet's Major/Program and Department text, ignoring case, spacing and Arabic letter forms.
+ * Falls back to a unique partial match ("Bachelor of Computer Science" -> "Computer Science").
+ */
+function matchProgram(programs, ...values) {
+  for (const v of values) {
+    const n = norm(v);
+    if (!n) continue;
+    const exact = programs.filter((p) => norm(p.code) === n || norm(p.name) === n);
+    if (exact.length === 1) return exact[0];
+    if (exact.length > 1) continue;
+    const partial = programs.filter((p) => {
+      const pn = norm(p.name);
+      return pn.length > 3 && n.length > 3 && (n.includes(pn) || pn.includes(n));
+    });
+    if (partial.length === 1) return partial[0];
+  }
+  return null;
 }
+
+/** Optional details a university export may carry, ready for the students table. */
+const sheetExtras = (row) => [
+  str(row.campus, 100), str(row.program, 200), str(row.department, 200),
+  str(row.earned_hours, 20), str(row.gpa, 20), str(row.status, 100),
+];
+const EXTRA_COLS = 'campus, major, department, earned_hours, gpa, academic_status';
+const EXTRA_UPDATE = `campus = COALESCE(?, campus), major = COALESCE(?, major), department = COALESCE(?, department),
+  earned_hours = COALESCE(?, earned_hours), gpa = COALESCE(?, gpa), academic_status = COALESCE(?, academic_status)`;
+const SHEET_TYPES = /\.(xlsx|xlsm|xls|csv|tsv|txt|htm|html|pdf)$/i;
+const SHEET_TYPES_MESSAGE = 'Upload an Excel file (.xlsx or .xls), a PDF, a CSV file, or a web page export (.html)';
 
 app.post('/api/students', h((req, res) => {
   required(req.body, 'student_no', 'name', 'program_id');
@@ -365,11 +389,15 @@ app.delete('/api/students/:id', allow('admin', 'faculty'), h((req, res) => {
 }));
 
 app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
-  if (!req.file) throw new HttpError(400, 'Attach an Excel (.xlsx) or CSV file');
+  if (!req.file) throw new HttpError(400, SHEET_TYPES_MESSAGE);
   const name = req.file.originalname || '';
-  if (!/\.(xlsx|csv)$/i.test(name)) throw new HttpError(400, 'Only .xlsx or .csv files are supported (save .xls as .xlsx first)');
+  if (!SHEET_TYPES.test(name)) throw new HttpError(400, SHEET_TYPES_MESSAGE);
   const faculty = facultyFor(req.user, req.body.faculty_id);
-  const defaultProgram = req.body.program_id ? db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id)) : null;
+  const collegePrograms = db.prepare('SELECT * FROM programs WHERE college_id = ?').all(faculty.college_id);
+  // Lists without a Major/Program column: the chosen program, else the assistant's own, else the college's only one.
+  const defaultProgram = req.body.program_id ? db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id))
+    : req.user.role === 'assistant' ? collegePrograms.find((p) => p.id === req.user.program_id) ?? null
+      : collegePrograms.length === 1 ? collegePrograms[0] : null;
 
   let parsed;
   try {
@@ -382,10 +410,10 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
   const seen = new Set();
 
   const findStudent = db.prepare('SELECT * FROM students WHERE student_no = ?');
-  const insert = db.prepare(`INSERT INTO students (student_no, name, email, phone, level, program_id, faculty_id)
-                             VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const insert = db.prepare(`INSERT INTO students (student_no, name, email, phone, level, program_id, faculty_id, ${EXTRA_COLS})
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const update = db.prepare(`UPDATE students SET name = ?, email = COALESCE(?, email), phone = COALESCE(?, phone),
-                             level = COALESCE(?, level), program_id = ?, updated_at = datetime('now') WHERE id = ?`);
+                             level = COALESCE(?, level), program_id = ?, ${EXTRA_UPDATE}, updated_at = datetime('now') WHERE id = ?`);
 
   const run = () => {
     for (const row of parsed.rows) {
@@ -396,8 +424,14 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
       if (seen.has(no.toLowerCase())) { fail('Duplicate Student ID in this file'); continue; }
       seen.add(no.toLowerCase());
 
-      const program = row.program ? findProgram(faculty.college_id, row.program) : defaultProgram;
-      if (!program) { fail(row.program ? `Program "${row.program}" not found in ${faculty.college_name || 'this college'}` : 'Program is empty'); continue; }
+      const named = row.program || row.department;
+      const program = named ? matchProgram(collegePrograms, row.program, row.department) : defaultProgram;
+      if (!program) {
+        fail(named
+          ? `"${named}" does not match a program in ${faculty.college_name || 'this college'}. Add it under Colleges and programs, or fix the name in the file`
+          : 'No Major or Program column, and this college has several programs. Add a Major column to the file');
+        continue;
+      }
       if (program.college_id !== faculty.college_id) { fail('Program is not in this college'); continue; }
       if (req.user.role === 'assistant' && program.id !== req.user.program_id) { fail('Program is not yours'); continue; }
 
@@ -408,11 +442,11 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
       }
       if (dryRun) { existing ? summary.updated++ : summary.created++; continue; }
       if (existing) {
-        update.run(str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, existing.id);
+        update.run(str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, ...sheetExtras(row), existing.id);
         if (!existing.faculty_id) db.prepare('UPDATE students SET faculty_id = ? WHERE id = ?').run(faculty.id, existing.id);
         summary.updated++;
       } else {
-        insert.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, faculty.id);
+        insert.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id, faculty.id, ...sheetExtras(row));
         summary.created++;
       }
     }
@@ -727,9 +761,9 @@ app.delete('/api/courses/:id/students/:studentId', h((req, res) => {
 
 app.post('/api/courses/:id/upload', upload.single('file'), h(async (req, res) => {
   const course = getCourseForUser(req.user, req.params.id);
-  if (!req.file) throw new HttpError(400, 'Attach an Excel (.xlsx) or CSV file');
+  if (!req.file) throw new HttpError(400, SHEET_TYPES_MESSAGE);
   const name = req.file.originalname || '';
-  if (!/\.(xlsx|csv)$/i.test(name)) throw new HttpError(400, 'Only .xlsx or .csv files are supported (save .xls as .xlsx first)');
+  if (!SHEET_TYPES.test(name)) throw new HttpError(400, SHEET_TYPES_MESSAGE);
   let parsed;
   try {
     parsed = await parseStudentSheet(req.file.buffer, name, { requireName: false });
@@ -741,8 +775,9 @@ app.post('/api/courses/:id/upload', upload.single('file'), h(async (req, res) =>
   const findStudent = db.prepare('SELECT id FROM students WHERE student_no = ?');
   const isEnrolled = db.prepare('SELECT 1 FROM enrollments WHERE course_id = ? AND student_id = ?');
   const enroll = db.prepare('INSERT OR IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)');
-  const findPrograms = db.prepare('SELECT * FROM programs WHERE code = ? COLLATE NOCASE OR name = ? COLLATE NOCASE');
-  const addStudent = db.prepare('INSERT INTO students (student_no, name, email, phone, program_id) VALUES (?, ?, ?, ?, ?)');
+  const allPrograms = db.prepare('SELECT * FROM programs').all();
+  const addStudent = db.prepare(`INSERT INTO students (student_no, name, email, phone, level, program_id, ${EXTRA_COLS})
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const seen = new Set();
 
   const run = () => {
@@ -755,11 +790,15 @@ app.post('/api/courses/:id/upload', upload.single('file'), h(async (req, res) =>
       let student = findStudent.get(no);
       if (!student) {
         // Not uploaded by an advisor yet: add them (no advisor) if the sheet says who they are.
-        if (!str(row.name) || !str(row.program)) { fail('Student not found; add Name and Program columns to create them'); continue; }
-        const programs = findPrograms.all(str(row.program, 200), str(row.program, 200));
-        if (programs.length !== 1) { fail(programs.length ? `Program "${row.program}" exists in several colleges; use the full program name` : `Program "${row.program}" not found`); continue; }
+        const named = row.program || row.department;
+        if (!str(row.name) || !named) { fail('Student not found; add Name and Program (or Major) columns to create them'); continue; }
+        const program = matchProgram(allPrograms, row.program, row.department);
+        if (!program) { fail(`"${named}" does not match a program; add it under Colleges and programs, or use the program's full name`); continue; }
         if (dryRun) { summary.created++; summary.enrolled++; continue; }
-        student = { id: addStudent.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), programs[0].id).lastInsertRowid };
+        student = {
+          id: addStudent.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), str(row.level, 20), program.id,
+            ...sheetExtras(row)).lastInsertRowid,
+        };
         summary.created++;
       }
       if (isEnrolled.get(course.id, student.id)) { summary.already++; continue; }

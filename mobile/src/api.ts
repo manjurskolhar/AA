@@ -94,6 +94,8 @@ export interface Student {
   id: number; student_no: string; name: string; email?: string | null; phone?: string | null; level?: string | null;
   program_id: number; program_name: string; program_code: string; college_id: number; college_name: string;
   faculty_id?: number | null; faculty_name?: string | null; open_cases: number;
+  campus?: string | null; major?: string | null; department?: string | null;
+  earned_hours?: string | null; gpa?: string | null; academic_status?: string | null;
 }
 export type CaseStatus = 'open' | 'scheduled' | 'resolved';
 export type Category = 'low_marks' | 'failed' | 'absences' | 'missing_work' | 'behaviour' | 'other';

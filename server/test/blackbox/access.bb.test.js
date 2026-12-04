@@ -206,7 +206,7 @@ describe('advisee list upload', () => {
     const msgs = Object.fromEntries(r.body.errors.map((e) => [e.row, e.message]));
     assert.match(msgs[4], /Name is empty/);
     assert.match(msgs[5], /Duplicate/);
-    assert.match(msgs[6], /not found/);
+    assert.match(msgs[6], /does not match a program/);
     assert.match(msgs[7], /another faculty/);
     const mine = (await api.call('GET', '/api/students', { token: T.faisal })).body.map((s) => s.student_no);
     assert.ok(mine.includes('441000301') && mine.includes('441000302'));
@@ -219,7 +219,8 @@ describe('advisee list upload', () => {
     assert.equal(r.body.updated, 1);
   });
   it('rejects other file types, unreadable files and missing files', async () => {
-    assert.match((await api.upload('/api/students/upload', T.faisal, 'list.pdf', 'x')).body.error, /Only .xlsx or .csv/);
+    assert.match((await api.upload('/api/students/upload', T.faisal, 'list.docx', 'x')).body.error, /Upload an Excel file/);
+    assert.match((await api.upload('/api/students/upload', T.faisal, 'list.pdf', '%PDF-1.4 broken')).body.error, /Could not read/);
     assert.match((await api.upload('/api/students/upload', T.faisal, 'list.xlsx', 'not really excel')).body.error, /Could not read/);
     assert.match((await api.upload('/api/students/upload', T.faisal, 'list.csv', 'Foo,Bar\n1,2\n')).body.error, /header row/);
     const none = await api.call('POST', '/api/students/upload', { token: T.faisal, form: new FormData() });

@@ -3,7 +3,7 @@ import { FlatList, Linking, Platform, Pressable, RefreshControl, View } from 're
 import * as DocumentPicker from 'expo-document-picker';
 import { api, BASE_URL, Program, qs, Student, StudentDetail, UploadSummary, User } from '../api';
 import { useAuth } from '../auth';
-import { AppointmentRow, ContactButtons, FilePickBox, UploadSummaryCard } from '../components';
+import { AppointmentRow, ContactButtons, STUDENT_LIST_TYPES, FilePickBox, UploadSummaryCard } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Notice, ProfileHeader, Row, Screen,
   SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad,
@@ -71,6 +71,16 @@ export function StudentsScreen({ navigation }: any) {
 }
 
 // ---------- Detail ----------
+/** One figure from the university's records (GPA, hours, status), shown as a small tile. */
+function Fact({ label, value, small }: { label: string; value?: string | null; small?: boolean }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 10 }}>
+      <Text style={{ fontSize: 11.5, color: colors.muted }} numberOfLines={1}>{label}</Text>
+      <Text style={{ fontSize: small ? 14 : 18, fontWeight: '700', color: colors.text, marginTop: 2 }} numberOfLines={2}>{value || '-'}</Text>
+    </View>
+  );
+}
+
 export function StudentDetailScreen({ route, navigation }: any) {
   const { user } = useAuth();
   const { id } = route.params;
@@ -102,8 +112,18 @@ export function StudentDetailScreen({ route, navigation }: any) {
       <Card>
         <ProfileHeader name={s.name} lines={[`Student ID ${s.student_no}`, `${s.program_name} (${s.program_code})`]} />
         <ContactButtons phone={s.phone} email={s.email} />
+        {s.gpa || s.earned_hours || s.academic_status ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+            <Fact label="GPA" value={s.gpa} />
+            <Fact label="Earned hours" value={s.earned_hours} />
+            <Fact label="Status" value={s.academic_status} small />
+          </View>
+        ) : null}
         <View style={{ marginTop: 14 }}>
           <Row label="College" value={s.college_name} />
+          <Row label="Campus" value={s.campus} />
+          <Row label="Major" value={s.major && s.major !== s.program_name ? s.major : null} />
+          <Row label="Department" value={s.department && s.department !== s.program_name ? s.department : null} />
           <Row label="Level" value={s.level} />
           <Row label="Phone" value={s.phone} />
           <Row label="Email" value={s.email} />
@@ -212,10 +232,7 @@ export function UploadStudentsScreen({ navigation }: any) {
 
   const pick = async () => {
     const res = await DocumentPicker.getDocumentAsync({
-      type: [
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel',
-      ],
+      type: STUDENT_LIST_TYPES,
       copyToCacheDirectory: true,
     });
     if (res.canceled || !res.assets?.[0]) return;
@@ -253,11 +270,13 @@ export function UploadStudentsScreen({ navigation }: any) {
   return (
     <Screen>
       <Card>
-        <Step n={1} title="Prepare the Excel file">
+        <Step n={1} title="Get the student list">
           <Text style={styles.sub}>
-            Columns: Student ID, Name and Program (code or name). Email, Phone and Level are optional.
-            Students already on your list are updated, never duplicated.
+            Upload the Students Information report as it comes from the university system: Excel, PDF or web page,
+            in English or Arabic. ID and Name are needed; Major, Mobile, GPA, Earned Hours and Status are kept too.
+            Students already on your list are updated, not duplicated.
           </Text>
+          <Text style={[styles.meta, { marginTop: 6 }]}>No report? Fill in the template instead.</Text>
           <Button title="Download template" icon="download-outline" variant="secondary" small style={{ alignSelf: 'flex-start', marginTop: 10 }}
             onPress={() => Linking.openURL(templateUrl)} />
         </Step>
