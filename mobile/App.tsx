@@ -12,6 +12,7 @@ import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
 import { CaseDetailScreen, CasesScreen, RaiseCaseScreen, ScheduleAppointmentScreen } from './src/screens/Cases';
 import { AppointmentDetailScreen, AppointmentsScreen } from './src/screens/Appointments';
+import { AdvisorStatusScreen, CollegeStatusScreen, ProgramStatusScreen } from './src/screens/Status';
 import { ChangePasswordScreen, CollegesScreen, MoreScreen, UserFormScreen, UsersScreen } from './src/screens/Admin';
 
 const Stack = createNativeStackNavigator();
@@ -60,6 +61,10 @@ function Root() {
           })} />
           <Stack.Screen name="UserForm" component={UserFormScreen} options={({ route }: any) => ({ title: route.params?.user ? 'Edit account' : 'New account' })} />
           <Stack.Screen name="Colleges" component={CollegesScreen} options={{ title: 'Colleges and programs' }} />
+          <Stack.Screen name="CollegeStatus" component={CollegeStatusScreen} options={{ title: 'Status by college' }} />
+          <Stack.Screen name="ProgramStatus" component={ProgramStatusScreen} options={({ route }: any) => ({ title: route.params?.collegeName || 'Program status' })} />
+          <Stack.Screen name="AdvisorStatus" component={AdvisorStatusScreen} options={({ route }: any) => ({ title: route.params?.programName || 'Status by faculty' })} />
+          <Stack.Screen name="CaseList" component={CasesScreen} options={({ route }: any) => ({ title: route.params?.title || 'Concerns' })} />
           <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Change password' }} />
         </>
       )}

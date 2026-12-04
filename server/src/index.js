@@ -432,6 +432,11 @@ app.get('/api/cases', (req, res) => {
   if (req.query.status) { where.push('k.status = ?'); params.push(req.query.status); }
   else if (req.query.active === '1') where.push("k.status != 'resolved'");
   if (req.query.student_id) { where.push('k.student_id = ?'); params.push(req.query.student_id); }
+  if (req.query.program_id) { where.push('s.program_id = ?'); params.push(req.query.program_id); }
+  if (req.query.college_id) { where.push('p.college_id = ?'); params.push(req.query.college_id); }
+  if (req.query.advisor_id === 'none') where.push('s.faculty_id IS NULL');
+  else if (req.query.advisor_id) { where.push('s.faculty_id = ?'); params.push(req.query.advisor_id); }
+  if (req.query.waiting_long === '1') where.push("k.status = 'open' AND k.created_at < datetime('now', '-7 days')");
   const rows = db.prepare(`${CASE_SELECT} WHERE ${where.join(' AND ')}
     ORDER BY CASE k.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, k.created_at DESC LIMIT 500`).all(...params);
   res.json(rows.map((k) => shapeCase(req.user, k)));
@@ -554,6 +559,59 @@ app.put('/api/appointments/:id', h((req, res) => {
     }
   });
   res.json(getApptForUser(req.user, a.id));
+}));
+
+// ---------- Status reports ----------
+// Concern counts per group. LEFT JOINs keep groups with no students/concerns at zero.
+const COUNTS = `
+  COUNT(DISTINCT s.id) AS students,
+  COUNT(k.id) AS total,
+  COALESCE(SUM(k.status = 'open'), 0) AS open,
+  COALESCE(SUM(k.status = 'scheduled'), 0) AS scheduled,
+  COALESCE(SUM(k.status = 'resolved'), 0) AS resolved,
+  COALESCE(SUM(k.status = 'open' AND k.created_at < datetime('now', '-7 days')), 0) AS waiting_long`;
+
+app.get('/api/reports/colleges', allow('admin'), (_req, res) => {
+  res.json(db.prepare(`
+    SELECT c.id, c.name, COUNT(DISTINCT p.id) AS programs, ${COUNTS}
+      FROM colleges c
+      LEFT JOIN programs p ON p.college_id = c.id
+      LEFT JOIN students s ON s.program_id = p.id
+      LEFT JOIN cases k ON k.student_id = s.id
+     GROUP BY c.id ORDER BY c.name`).all());
+});
+
+app.get('/api/reports/programs', allow('admin', 'assistant'), h((req, res) => {
+  const where = [];
+  const params = [];
+  if (req.user.role === 'assistant') { where.push('p.id = ?'); params.push(req.user.program_id ?? -1); }
+  else if (req.query.college_id) { where.push('p.college_id = ?'); params.push(Number(req.query.college_id)); }
+  res.json(db.prepare(`
+    SELECT p.id, p.name, p.code, p.college_id, c.name AS college_name,
+           COUNT(DISTINCT s.faculty_id) AS advisors,
+           (SELECT u.name FROM users u WHERE u.role = 'assistant' AND u.program_id = p.id AND u.active = 1 LIMIT 1) AS assistant_name,
+           ${COUNTS}
+      FROM programs p
+      JOIN colleges c ON c.id = p.college_id
+      LEFT JOIN students s ON s.program_id = p.id
+      LEFT JOIN cases k ON k.student_id = s.id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+     GROUP BY p.id ORDER BY c.name, p.name`).all(...params));
+}));
+
+app.get('/api/reports/advisors', allow('admin', 'assistant'), h((req, res) => {
+  const programId = req.user.role === 'assistant' ? req.user.program_id : Number(req.query.program_id);
+  if (!programId) throw new HttpError(400, 'Choose a program');
+  const rows = db.prepare(`
+    SELECT s.faculty_id AS id, COALESCE(f.name, 'No advisor assigned') AS name, f.email, f.phone, ${COUNTS},
+           MIN(CASE WHEN k.status = 'open' THEN k.created_at END) AS oldest_open
+      FROM students s
+      LEFT JOIN users f ON f.id = s.faculty_id
+      LEFT JOIN cases k ON k.student_id = s.id
+     WHERE s.program_id = ?
+     GROUP BY s.faculty_id
+     ORDER BY (COALESCE(SUM(k.status = 'open'), 0) + COALESCE(SUM(k.status = 'scheduled'), 0)) DESC, name`).all(programId);
+  res.json(rows);
 }));
 
 // ---------- Dashboard ----------

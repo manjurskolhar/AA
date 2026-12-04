@@ -33,6 +33,14 @@ Students are not app users. Each student belongs to a program and has one adviso
 5. After the session they mark it **Counselled** (with notes), **Student did not come**, or **Cancelled**.
    Counselled without a follow-up marks the concern resolved, and the teacher sees *Counselled*.
 
+### Status reports
+
+- **Administrator:** Home shows status by college. Tap a college to see each program in it, then a program to see each advisor.
+- **Assistant administrator:** Home shows status for each faculty advisor in their program.
+- Each card shows students, concerns, **To call** (waiting), **Booked** (appointment set), **Solved**, a percent-solved bar,
+  and how many concerns have waited more than 7 days with no action. Tap an advisor to open their concerns.
+- Also under **Manage > Status**.
+
 ### Excel format
 
 First sheet, header row with at least `Student ID` and `Name`; also `Program` (code or name, must be a program in the faculty member's college),

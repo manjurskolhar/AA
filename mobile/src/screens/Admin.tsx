@@ -20,6 +20,8 @@ export function MoreScreen({ navigation }: any) {
     <Screen>
       {user?.role === 'admin' ? (
         <>
+          <SectionTitle>Status</SectionTitle>
+          {item('Status of colleges and programs', 'How many concerns are waiting, booked and solved', 'CollegeStatus')}
           <SectionTitle>Administration</SectionTitle>
           {item('Colleges and programs', 'Set up the colleges and the programs under them', 'Colleges')}
           {item('Assistant administrators', 'One per program, under each college', 'Users', { role: 'assistant' })}
@@ -29,6 +31,8 @@ export function MoreScreen({ navigation }: any) {
       ) : null}
       {user?.role === 'assistant' ? (
         <>
+          <SectionTitle>Status</SectionTitle>
+          {item('Status by faculty', `Which advisors in ${user.program_name || 'your program'} have solved their concerns`, 'AdvisorStatus')}
           <SectionTitle>Your college</SectionTitle>
           {item('Faculty', `Faculty members in ${user.college_name || 'your college'}`, 'Users', { role: 'faculty' })}
         </>

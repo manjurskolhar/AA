@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
 import { Button, Card, Empty, ErrorText, SectionTitle, colors, formatDateTime, humanize, styles, useLoad } from '../ui';
+import { StatusCard, StatusCounts } from './Status';
 
 const ROLE_LABEL = { admin: 'Administrator', assistant: 'Assistant Administrator', faculty: 'Faculty' };
 
@@ -19,6 +20,12 @@ export default function HomeScreen({ navigation }: any) {
   const { user } = useAuth();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
   const upcoming = useLoad(() => api.get<Appointment[]>('/appointments?upcoming=1'));
+  // Admin: status per college. Assistant admin: status per faculty advisor in their program.
+  const status = useLoad<(StatusCounts & { id: number | null; name: string; programs?: number })[]>(
+    () => user?.role === 'admin' ? api.get('/reports/colleges')
+      : user?.role === 'assistant' ? api.get('/reports/advisors') : Promise.resolve([]),
+    [user?.role],
+  );
   const s = dash.data?.stats;
   const goTab = (tab: string, params?: object) => navigation.navigate(tab, params);
 
@@ -26,7 +33,7 @@ export default function HomeScreen({ navigation }: any) {
     <ScrollView
       style={styles.screenBg}
       contentContainerStyle={styles.screenContent}
-      refreshControl={<RefreshControl refreshing={dash.loading} onRefresh={() => { dash.reload(); upcoming.reload(); }} />}
+      refreshControl={<RefreshControl refreshing={dash.loading} onRefresh={() => { dash.reload(); upcoming.reload(); status.reload(); }} />}
     >
       <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>Hello, {user?.name}</Text>
       <Text style={[styles.sub, { marginBottom: 14 }]}>
@@ -68,17 +75,20 @@ export default function HomeScreen({ navigation }: any) {
         </Card>
       ))}
 
-      {dash.data?.breakdown.length ? (
+      {status.data?.length ? (
         <>
-          <SectionTitle>{user?.role === 'admin' ? 'By college' : 'By faculty member'}</SectionTitle>
-          {dash.data.breakdown.map((b) => (
-            <Card key={b.id} style={styles.rowBetween as any}>
-              <Text style={[styles.title, { flex: 1, fontSize: 15 }]}>{b.label}</Text>
-              <Text style={styles.sub}>{b.students} students</Text>
-              <Text style={{ color: b.active_cases ? colors.danger : colors.muted, fontWeight: '600', marginLeft: 10 }}>
-                {b.active_cases} active
-              </Text>
-            </Card>
+          <SectionTitle right={
+            <Text style={{ color: colors.primary, fontWeight: '600' }}
+              onPress={() => navigation.navigate(user?.role === 'admin' ? 'CollegeStatus' : 'AdvisorStatus')}>See all</Text>
+          }>
+            {user?.role === 'admin' ? 'Status by college' : `Status by faculty - ${user?.program_name || 'your program'}`}
+          </SectionTitle>
+          {status.data.map((r) => (
+            <StatusCard key={r.id ?? 'none'} title={r.name} c={r}
+              subtitle={r.programs != null ? `${r.programs} programs` : undefined}
+              onPress={() => user?.role === 'admin'
+                ? navigation.navigate('ProgramStatus', { collegeId: r.id, collegeName: r.name })
+                : r.total ? navigation.navigate('CaseList', { title: r.name, advisor_id: r.id ?? 'none' }) : undefined} />
           ))}
         </>
       ) : null}

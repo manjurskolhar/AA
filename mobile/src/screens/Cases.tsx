@@ -25,22 +25,26 @@ const RAISED_STATUS: Record<CaseStatus, string> = {
   resolved: 'Counselled',
 };
 
-export function CasesScreen({ navigation }: any) {
+/** Concern list; as a pushed screen (CaseList) it takes program_id / advisor_id filters from a status report. */
+export function CasesScreen({ navigation, route }: any) {
   const { user } = useAuth();
+  const scoped = route?.params?.program_id || route?.params?.advisor_id;
   const [view, setView] = useState<'advisees' | 'raised'>('advisees');
   const [filter, setFilter] = useState<CaseStatus | 'active'>('active');
   const raised = view === 'raised';
   const list = useLoad(
     () => api.get<Case[]>(`/cases${qs({
       raised: raised ? 1 : undefined,
+      program_id: route?.params?.program_id,
+      advisor_id: route?.params?.advisor_id,
       ...(filter === 'active' ? { active: 1 } : { status: filter }),
     })}`),
-    [filter, raised],
+    [filter, raised, route?.params?.program_id, route?.params?.advisor_id],
   );
   return (
     <View style={styles.screen}>
       <View style={{ padding: 12, paddingBottom: 0 }}>
-        {user?.role === 'faculty' ? (
+        {user?.role === 'faculty' && !scoped ? (
           <View style={[styles.rowBetween, { marginBottom: 10 }]}>
             <View style={{ flex: 1, marginBottom: -14 }}>
               <Choice options={[{ value: 'advisees', label: 'My advisees' }, { value: 'raised', label: 'I raised' }]}
