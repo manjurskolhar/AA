@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { AppointmentRow, ContactButtons } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, Loading, Notice, Row, Screen, SectionTitle, Segmented, Text, colors,
-  formatDateTime, humanize, notify, styles, useLoad, useFrame,
+  formatDateTime, humanize, notify, styles, useLoad, useFrame, useBottomSpace
 } from '../ui';
 
 function dayLabel(iso: string) {
@@ -19,6 +19,7 @@ function dayLabel(iso: string) {
 
 export function AppointmentsScreen({ navigation }: any) {
   const frame = useFrame();
+  const bottom = useBottomSpace();
   const { user } = useAuth();
   const [view, setView] = useState<'upcoming' | 'past'>('upcoming');
   const list = useLoad(
@@ -43,7 +44,7 @@ export function AppointmentsScreen({ navigation }: any) {
         sections={sections}
         keyExtractor={(a) => String(a.id)}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ ...frame, paddingBottom: 48 }}
+        contentContainerStyle={{ ...frame, paddingBottom: 48 + bottom }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <Empty icon="calendar-clear-outline" text={view === 'upcoming' ? 'No appointments booked. Book one from a concern.' : 'No past appointments yet.'} />

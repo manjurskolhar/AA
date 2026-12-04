@@ -8,7 +8,7 @@ import { useAuth } from '../auth';
 import { ContactButtons, DateTimeField } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, IconName, ListItem, Loading, Notice, ProfileHeader, Row,
-  Screen, SearchBar, SectionTitle, Segmented, Text, colors, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame,
+  Screen, SearchBar, SectionTitle, Segmented, Text, colors, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame, useBottomSpace
 } from '../ui';
 
 const STATUS_FILTERS: { value: CaseStatus | 'active'; label: string }[] = [
@@ -28,7 +28,8 @@ const RAISED_STATUS: Record<CaseStatus, string> = {
 /** Concern list; as a pushed screen (CaseList) it takes program_id / advisor_id filters from a status report. */
 export function CasesScreen({ navigation, route }: any) {
   const frame = useFrame();
-  const { listProps, itemStyle } = useColumns();
+  const bottom = useBottomSpace();
+  const { listKey, listProps, itemStyle } = useColumns();
   const { user } = useAuth();
   const scoped = route?.params?.program_id || route?.params?.advisor_id;
   const [view, setView] = useState<'advisees' | 'raised'>('advisees');
@@ -63,10 +64,11 @@ export function CasesScreen({ navigation, route }: any) {
         <ErrorText text={list.error} />
       </View>
       <FlatList
+        key={listKey}
         {...listProps}
         data={list.data || []}
         keyExtractor={(k) => String(k.id)}
-        contentContainerStyle={{ ...frame, paddingBottom: 48 }}
+        contentContainerStyle={{ ...frame, paddingBottom: 48 + bottom }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <Empty icon={raised ? 'paper-plane-outline' : 'checkmark-circle-outline'} text={raised

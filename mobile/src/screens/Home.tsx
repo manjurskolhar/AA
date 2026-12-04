@@ -1,11 +1,13 @@
 import React from 'react';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
 import { AppointmentRow } from '../components';
 import {
-  Empty, ErrorText, Icon, IconName, LinkText, SectionTitle, Text, colors, font, styles, useDevice, useFrame, useLoad,
+  Empty, ErrorText, Icon, IconName, LinkText, SectionTitle, Text, colors, font, styles, useDevice, useFrame, useLoad, Pressable, useBottomSpace
 } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
@@ -48,6 +50,8 @@ export default function HomeScreen({ navigation }: any) {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const frame = useFrame();
+  const bottom = useBottomSpace();
+  const focused = useIsFocused();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
   const upcoming = useLoad(() => api.get<Appointment[]>('/appointments?upcoming=1'));
   // Chairman: status per college. Assistant admin: status per faculty advisor in their program.
@@ -64,6 +68,7 @@ export default function HomeScreen({ navigation }: any) {
   return (
     <ScrollView
       style={styles.screenBg}
+      contentContainerStyle={{ paddingBottom: bottom }}
       refreshControl={<RefreshControl refreshing={dash.loading} onRefresh={() => { dash.reload(); upcoming.reload(); status.reload(); }} />}
     >
       <View style={{ backgroundColor: colors.primary, paddingTop: insets.top + 18, paddingBottom: 64 }}>

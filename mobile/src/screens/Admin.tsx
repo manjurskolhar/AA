@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Pressable, Switch, View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { api, AuditEntry, College, Program, Role, User } from '../api';
 import { useAuth } from '../auth';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, Icon, IconName, ListItem, Notice, ProfileHeader, Row, Screen,
-  SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, styles, useLoad,
+  SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, styles, useLoad, Pressable
 } from '../ui';
 
 const ROLE_LABEL: Record<Role, string> = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Administrator', faculty: 'Faculty Advisor' };

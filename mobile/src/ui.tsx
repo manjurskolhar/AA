@@ -1,10 +1,21 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useContext, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, TextInputProps, TextProps,
+  ActivityIndicator, Alert, Platform, Pressable as RNPressable, PressableProps, ScrollView, StyleSheet, Text as RNText, TextInput, TextInputProps, TextProps,
   TextStyle, View, ViewStyle, useWindowDimensions,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
+import * as Haptics from 'expo-haptics';
+import { SymbolView, SFSymbol } from 'expo-symbols';
+import { MATERIAL, SF_SYMBOLS } from './platformIcons';
+
+// ---------- Platform ----------
+/** iPhone/iPad and Android follow their own current design (iOS 26, Material 3); the web keeps the house style. */
+export const IOS = Platform.OS === 'ios';
+export const ANDROID = Platform.OS === 'android';
+export const NATIVE = IOS || ANDROID;
 
 // ---------- Design tokens ----------
 export const colors = {
@@ -13,7 +24,7 @@ export const colors = {
   primaryLight: '#EAF0F8',
   accent: '#B08A3E', // academic gold, used sparingly
   accentLight: '#F7F0E1',
-  bg: '#F4F5F7',
+  bg: Platform.select({ ios: '#F2F2F7', android: '#F3F5F9', default: '#F4F5F7' }) as string, // iOS grouped background, M3 surface
   card: '#FFFFFF',
   text: '#17212E',
   muted: '#5D6976',
@@ -28,6 +39,8 @@ export const colors = {
   okLight: '#E5F3EB',
   info: '#1D5DAA',
   infoLight: '#E9F1FC',
+  /** Material 3 "secondary container": the pill behind the selected tab and selected segments on Android. */
+  container: '#D8E3F3',
 };
 
 export const font = {
@@ -48,10 +61,46 @@ const WEIGHT_FAMILY: Record<string, string> = {
  * Text in the app's typeface. Custom fonts carry their weight in the family name, so a fontWeight
  * in the style selects the matching Inter file instead of letting the platform fake bold.
  */
+const FAMILY_WEIGHT: Record<string, TextStyle['fontWeight']> = {
+  [font.regular]: '400', [font.medium]: '500', [font.semibold]: '600', [font.bold]: '700', [font.serif]: '700', [font.serifBold]: '700',
+};
+
+/**
+ * Text in the platform's typeface. On iPhone and Android that is the system font (San Francisco, Roboto), as in
+ * Apple's and Google's own apps; serif headings become bold system type. On the web it is Inter, where custom fonts
+ * carry their weight in the family name, so a fontWeight selects the matching Inter file instead of faking bold.
+ */
 export function Text({ style, ...props }: TextProps) {
-  const flat = (StyleSheet.flatten(style) || {}) as TextStyle;
+  const flat = (StyleSheet.flatten([styles.text, style]) || {}) as TextStyle;
+  if (NATIVE) {
+    const { fontFamily, ...rest } = flat;
+    const weight = (fontFamily && FAMILY_WEIGHT[fontFamily]) || flat.fontWeight || '400';
+    return <RNText {...props} style={{ ...rest, fontWeight: weight }} />;
+  }
   const family = flat.fontFamily || WEIGHT_FAMILY[String(flat.fontWeight ?? 'normal')] || font.regular;
-  return <RNText {...props} style={[styles.text, style, { fontFamily: family, fontWeight: 'normal' }]} />;
+  return <RNText {...props} style={{ ...flat, fontFamily: family, fontWeight: 'normal' }} />;
+}
+
+/** A text weight for styles not drawn by Text (inputs, navigation headers, tab labels). */
+export const fontOf = (weight: '400' | '500' | '600' | '700'): TextStyle =>
+  NATIVE ? { fontWeight: weight } : { fontFamily: WEIGHT_FAMILY[weight] };
+
+/** Light tap feedback on iPhone and Android, like system controls. */
+export const haptic = {
+  select: () => { if (NATIVE) Haptics.selectionAsync().catch(() => {}); },
+  tap: () => { if (NATIVE) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); },
+};
+
+const RIPPLE = { color: 'rgba(20, 50, 92, 0.10)' };
+/** Pressable with the Material ripple on Android (iOS and web dim the pressed item instead). */
+export function Pressable(props: PressableProps) {
+  return <RNPressable android_ripple={ANDROID ? RIPPLE : undefined} {...props} />;
+}
+
+/** Extra bottom space under content when the iPhone tab bar floats over it (translucent, as in iOS). */
+export function useBottomSpace() {
+  const tabBar = useContext(BottomTabBarHeightContext);
+  return IOS && tabBar ? tabBar : 0;
 }
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -94,16 +143,30 @@ export function useColumns() {
   const { twoColumns } = useDevice();
   const cols = twoColumns ? 2 : 1;
   return {
+    /** Changing numColumns needs a fresh list, so pass this as the list's key. */
+    listKey: `cols-${cols}`,
     listProps: cols > 1
-      ? { numColumns: 2, key: 'cols-2', columnWrapperStyle: { justifyContent: 'space-between' } as ViewStyle }
-      : { numColumns: 1, key: 'cols-1' },
+      ? { numColumns: 2, columnWrapperStyle: { justifyContent: 'space-between' } as ViewStyle }
+      : { numColumns: 1 },
     itemStyle: (cols > 1 ? { width: '49.3%' } : undefined) as ViewStyle | undefined,
   };
 }
 
+/** An icon in the platform's own set: SF Symbols on iOS, Material Design on Android, Ionicons on the web. */
 export function Icon({ name, size = 20, color = colors.muted, style }: { name: IconName; size?: number; color?: string; style?: TextStyle }) {
   const { iconScale } = useDevice();
-  return <Ionicons name={name} size={Math.round(size * iconScale)} color={color} style={style} />;
+  const px = Math.round(size * iconScale);
+  const fallback = <Ionicons name={name} size={px} color={color} style={style} />;
+  if (IOS && SF_SYMBOLS[name]) {
+    return (
+      <SymbolView name={SF_SYMBOLS[name] as SFSymbol} size={px} tintColor={color} weight="medium" resizeMode="scaleAspectFit"
+        style={[{ width: px, height: px }, style as ViewStyle]} fallback={fallback} />
+    );
+  }
+  if (ANDROID && MATERIAL[name]) {
+    return <MaterialCommunityIcons name={MATERIAL[name] as React.ComponentProps<typeof MaterialCommunityIcons>['name']} size={px} color={color} style={style} />;
+  }
+  return fallback;
 }
 
 // ---------- Data loading and dialogs ----------
@@ -146,9 +209,11 @@ export function confirm(title: string, message: string, okLabel = 'OK'): Promise
 // ---------- Layout ----------
 export function Screen({ children, scroll = true, style }: { children: React.ReactNode; scroll?: boolean; style?: ViewStyle }) {
   const frame = useFrame();
+  const bottom = useBottomSpace();
   if (!scroll) return <View style={[styles.screen, style]}>{children}</View>;
   return (
-    <ScrollView style={styles.screenBg} contentContainerStyle={[styles.screenContent, frame, style]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={styles.screenBg} contentContainerStyle={[styles.screenContent, frame, { paddingBottom: 48 + bottom }, style]}
+      keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );
@@ -183,7 +248,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
+      onPress={() => { if (variant === 'primary') haptic.tap(); onPress(); }}
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.button, small && styles.buttonSmall, { backgroundColor: v.bg, borderColor: v.border },
@@ -246,9 +311,9 @@ export function Choice<T extends string | number>({
         {options.map((o) => {
           const active = o.value === value;
           return (
-            <Pressable key={String(o.value)} onPress={() => onChange(o.value)} accessibilityState={{ selected: active }}
+            <Pressable key={String(o.value)} onPress={() => { if (!active) haptic.select(); onChange(o.value); }} accessibilityState={{ selected: active }}
               style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}>
-              {active ? <Icon name="checkmark" size={15} color="#fff" /> : null}
+              {active ? <Icon name="checkmark" size={15} color={ANDROID ? colors.primaryDark : '#fff'} /> : null}
               <Text style={[styles.chipText, active && styles.chipTextActive]}>{o.label}</Text>
             </Pressable>
           );
@@ -263,12 +328,30 @@ export function Choice<T extends string | number>({
 export function Segmented<T extends string>({ options, value, onChange }: {
   options: { value: T; label: string }[]; value: T; onChange: (v: T) => void;
 }) {
+  const pick = (v: T) => { if (v !== value) haptic.select(); onChange(v); };
+  if (ANDROID) {
+    // Material 3 segmented buttons: an outlined pill; the selected part is filled and ticked.
+    return (
+      <View style={styles.m3Segmented}>
+        {options.map((o, i) => {
+          const active = o.value === value;
+          return (
+            <Pressable key={o.value} onPress={() => pick(o.value)} accessibilityState={{ selected: active }}
+              style={[styles.m3Segment, i > 0 && styles.m3SegmentDivider, active && { backgroundColor: colors.container }]}>
+              {active ? <Icon name="checkmark" size={16} color={colors.primaryDark} /> : null}
+              <Text style={{ fontSize: 14, fontWeight: '500', color: active ? colors.primaryDark : colors.text }} numberOfLines={1}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  }
   return (
     <View style={styles.segmented}>
       {options.map((o) => {
         const active = o.value === value;
         return (
-          <Pressable key={o.value} onPress={() => onChange(o.value)} style={[styles.segment, active && styles.segmentActive]}
+          <Pressable key={o.value} onPress={() => pick(o.value)} style={[styles.segment, active && styles.segmentActive]}
             accessibilityState={{ selected: active }}>
             <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{o.label}</Text>
           </Pressable>
@@ -425,39 +508,54 @@ export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   screenContent: { padding: 16, paddingBottom: 48, maxWidth: 760, width: '100%', alignSelf: 'center' },
   card: {
-    backgroundColor: colors.card, borderRadius: 14, padding: 16, marginBottom: 10,
-    borderWidth: 1, borderColor: colors.border, ...shadow,
+    backgroundColor: colors.card, padding: 16, marginBottom: 10,
+    ...Platform.select<ViewStyle>({
+      // iOS: borderless grouped cards with Apple's smooth (continuous) corners.
+      ios: { borderRadius: 20, borderCurve: 'continuous', shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 1 } },
+      // Android: Material 3 filled card, flat, with the ripple clipped to its corners.
+      android: { borderRadius: 16, overflow: 'hidden' },
+      default: { borderRadius: 14, borderWidth: 1, borderColor: colors.border, ...shadow },
+    }),
   },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.995 }] },
+  pressed: ANDROID ? {} : { opacity: 0.85, transform: [{ scale: 0.995 }] },
   listItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
   button: {
-    borderRadius: 10, minHeight: 48, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center',
+    // Capsule buttons on iOS 26 and Material 3; rounded rectangles on the web.
+    borderRadius: NATIVE ? 999 : 10, minHeight: 48, paddingHorizontal: NATIVE ? 22 : 18, alignItems: 'center', justifyContent: 'center',
+    ...(ANDROID ? { overflow: 'hidden' } : {}),
     marginVertical: 4, borderWidth: 1,
   },
-  buttonSmall: { minHeight: 36, paddingHorizontal: 12, borderRadius: 8 },
+  buttonSmall: { minHeight: 36, paddingHorizontal: NATIVE ? 16 : 12, borderRadius: NATIVE ? 999 : 8 },
   buttonText: { fontSize: 15, fontWeight: '600' },
   label: { fontSize: 13, fontWeight: '500', color: colors.text, marginBottom: 6 },
   hint: { fontSize: 12.5, color: colors.muted, marginTop: 6, lineHeight: 18 },
   input: {
     backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 10,
-    paddingHorizontal: 14, minHeight: 48, paddingVertical: 12, fontSize: 15, color: colors.text, fontFamily: font.regular,
+    paddingHorizontal: 14, minHeight: 48, paddingVertical: 12, fontSize: 15, color: colors.text, ...fontOf('400'),
   },
   inputFocused: { borderColor: colors.primary, ...Platform.select({ web: { boxShadow: `0 0 0 3px ${colors.primaryLight}` } as ViewStyle, default: {} }) },
   search: {
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderWidth: 1,
     borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, minHeight: 46, marginBottom: 12,
   },
-  searchInput: { flex: 1, fontSize: 15, color: colors.text, fontFamily: font.regular, paddingVertical: 10, ...Platform.select({ web: { outlineStyle: 'none' } as unknown as TextStyle, default: {} }) },
+  searchInput: { flex: 1, fontSize: 15, color: colors.text, ...fontOf('400'), paddingVertical: 10, ...Platform.select({ web: { outlineStyle: 'none' } as unknown as TextStyle, default: {} }) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 999,
-    paddingVertical: 7, paddingHorizontal: 14, backgroundColor: colors.card,
+    flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.borderStrong,
+    // Material 3 filter chips are 8dp rounded rectangles; iOS and the web use capsules.
+    borderRadius: ANDROID ? 8 : 999, paddingVertical: 7, paddingHorizontal: 14, backgroundColor: colors.card,
+    ...(ANDROID ? { overflow: 'hidden', minHeight: 32 } : {}),
   },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipActive: ANDROID ? { backgroundColor: colors.container, borderColor: colors.container } : { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
-  chipTextActive: { color: '#fff' },
-  segmented: { flexDirection: 'row', backgroundColor: '#E8EBEF', borderRadius: 10, padding: 3, marginBottom: 12 },
-  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  chipTextActive: { color: ANDROID ? colors.primaryDark : '#fff' },
+  segmented: { flexDirection: 'row', backgroundColor: IOS ? '#E3E3E8' : '#E8EBEF', borderRadius: IOS ? 999 : 10, padding: 3, marginBottom: 12 },
+  segment: { flex: 1, paddingVertical: 8, borderRadius: IOS ? 999 : 8, alignItems: 'center' },
+  m3Segmented: {
+    flexDirection: 'row', borderWidth: 1, borderColor: '#74777F', borderRadius: 999, overflow: 'hidden', marginBottom: 12, minHeight: 40,
+  },
+  m3Segment: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  m3SegmentDivider: { borderLeftWidth: 1, borderLeftColor: '#74777F' },
   segmentActive: { backgroundColor: colors.card, ...shadow },
   segmentText: { fontSize: 14, fontWeight: '500', color: colors.muted },
   segmentTextActive: { color: colors.text, fontWeight: '600' },

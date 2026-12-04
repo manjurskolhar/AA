@@ -1,8 +1,8 @@
 import React from 'react';
-import { Linking, Platform, Pressable, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Appointment } from './api';
-import { Badge, Card, Icon, IconName, Text, colors, font, humanize, notify, styles } from './ui';
+import { Badge, Card, Icon, IconName, Pressable, Text, colors, font, humanize, notify, styles } from './ui';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const toLocalInput = (d: Date) =>

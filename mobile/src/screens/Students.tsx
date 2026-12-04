@@ -1,18 +1,19 @@
 import React, { useLayoutEffect, useState } from 'react';
-import { FlatList, Linking, Platform, Pressable, RefreshControl, View } from 'react-native';
+import { FlatList, Linking, Platform, RefreshControl, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { api, BASE_URL, Program, qs, Student, StudentDetail, UploadSummary, User } from '../api';
 import { useAuth } from '../auth';
 import { AppointmentRow, ContactButtons, STUDENT_LIST_TYPES, FilePickBox, UploadSummaryCard } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Notice, ProfileHeader, Row, Screen,
-  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame,
+  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame, Pressable, useBottomSpace
 } from '../ui';
 
 // ---------- List ----------
 export function StudentsScreen({ navigation }: any) {
   const frame = useFrame();
-  const { listProps, itemStyle } = useColumns();
+  const bottom = useBottomSpace();
+  const { listKey, listProps, itemStyle } = useColumns();
   const { user } = useAuth();
   const [q, setQ] = useState('');
   const [needsHelp, setNeedsHelp] = useState(false);
@@ -43,10 +44,11 @@ export function StudentsScreen({ navigation }: any) {
         ) : null}
       </View>
       <FlatList
+        key={listKey}
         {...listProps}
         data={list.data || []}
         keyExtractor={(s) => String(s.id)}
-        contentContainerStyle={{ ...frame, paddingBottom: 48 }}
+        contentContainerStyle={{ ...frame, paddingBottom: 48 + bottom }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>

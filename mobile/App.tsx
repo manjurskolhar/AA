@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SourceSerif4_600SemiBold, SourceSerif4_700Bold } from '@expo-google-fonts/source-serif-4';
@@ -7,9 +8,9 @@ import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth';
-import { colors, font, Icon, IconName, Loading, useDevice } from './src/ui';
+import { ANDROID, colors, font, fontOf, haptic, Icon, IconName, IOS, Loading, useDevice } from './src/ui';
 import LoginScreen from './src/screens/Login';
 import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
@@ -32,12 +33,82 @@ const ICONS: Record<string, [IconName, IconName]> = {
   MoreTab: ['settings-outline', 'settings'],
 };
 
-const headerOptions = {
-  headerStyle: { backgroundColor: colors.card },
-  headerTitleStyle: { fontFamily: font.semibold, fontSize: 17, color: colors.text },
-  headerTintColor: colors.primary,
-  headerShadowVisible: true,
+// Navigation bars in each platform's current style: iOS 26 bars blend into the page (no divider) with a bold
+// title; Material 3 top app bars are flat, left-aligned and use a 22pt regular title. The web keeps its white bar.
+const headerOptions = Platform.select<object>({
+  ios: {
+    headerStyle: { backgroundColor: colors.bg },
+    headerTitleStyle: { ...fontOf('600'), fontSize: 17, color: colors.text },
+    headerTintColor: colors.primary,
+    headerShadowVisible: false,
+    headerBackButtonDisplayMode: 'minimal',
+  },
+  android: {
+    headerStyle: { backgroundColor: colors.bg },
+    headerTitleStyle: { fontWeight: '400', fontSize: 22, color: colors.text },
+    headerTitleAlign: 'left',
+    headerTintColor: colors.text,
+    headerShadowVisible: false,
+  },
+  default: {
+    headerStyle: { backgroundColor: colors.card },
+    headerTitleStyle: { fontFamily: font.semibold, fontSize: 17, color: colors.text },
+    headerTintColor: colors.primary,
+    headerShadowVisible: true,
+  },
+}) as object;
+
+// Tab pages on iPhone open with a large, left-aligned title, like Apple's own apps.
+const iosTabHeader = {
+  headerTitleAlign: 'left' as const,
+  headerTitleStyle: { fontWeight: '700' as const, fontSize: 30, color: colors.text },
+  headerStyle: { backgroundColor: colors.bg, height: 104 },
 };
+
+/** iOS 26 tab bar: a floating, frosted-glass capsule above the home indicator. */
+function useIosTabBar(phone: boolean) {
+  const insets = useSafeAreaInsets();
+  return {
+    tabBarBackground: () => (
+      <View style={[StyleSheet.absoluteFill, { borderRadius: 32, overflow: 'hidden' }]}>
+        <BlurView tint="systemChromeMaterialLight" intensity={90} style={StyleSheet.absoluteFill} />
+      </View>
+    ),
+    tabBarStyle: {
+      position: 'absolute' as const,
+      left: 0, right: 0,
+      marginHorizontal: phone ? 16 : 120,
+      bottom: Math.max(insets.bottom - 8, 12),
+      height: 64, paddingTop: 7, paddingBottom: 7,
+      borderRadius: 32, borderTopWidth: 0, backgroundColor: 'rgba(255,255,255,0.55)',
+      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 6 },
+    },
+    tabBarItemStyle: { borderRadius: 26, marginHorizontal: 2 },
+    tabBarActiveBackgroundColor: 'rgba(20, 50, 92, 0.08)',
+    tabBarLabelStyle: { fontSize: 10.5, fontWeight: '600' as const },
+    tabBarSafeAreaInsets: { bottom: 0 },
+  };
+}
+
+/** Material 3 navigation bar: the selected tab gets a filled pill behind its icon. */
+function useAndroidTabBar() {
+  const insets = useSafeAreaInsets();
+  return {
+    tabBarStyle: { backgroundColor: '#EBEEF4', borderTopWidth: 0, elevation: 0, height: 80 + insets.bottom, paddingTop: 12 },
+    tabBarLabelStyle: { fontSize: 12, fontWeight: '500' as const, marginTop: 4 },
+    tabBarActiveTintColor: colors.text,
+    tabBarInactiveTintColor: colors.muted,
+  };
+}
+
+function AndroidTabIcon({ name, color, focused }: { name: IconName; color: string; focused: boolean }) {
+  return (
+    <View style={{ width: 64, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: focused ? colors.container : 'transparent' }}>
+      <Icon name={name} size={24} color={focused ? colors.primaryDark : color} />
+    </View>
+  );
+}
 
 function Tabs() {
   const { user } = useAuth();
@@ -46,8 +117,12 @@ function Tabs() {
   // with labels beside the icons when there is room.
   const side = device.sideMenu;
   const labelled = side && device.width >= 1100;
+  const iosBar = useIosTabBar(device.kind === 'phone');
+  const androidBar = useAndroidTabBar();
+  const nativeBar = !side && IOS ? { ...iosTabHeader, ...iosBar } : !side && ANDROID ? androidBar : {};
   return (
     <Tab.Navigator
+      screenListeners={{ tabPress: () => haptic.select() }}
       screenOptions={({ route }) => ({
         ...headerOptions,
         tabBarPosition: side ? 'left' : 'bottom',
@@ -57,13 +132,16 @@ function Tabs() {
         tabBarInactiveTintColor: colors.subtle,
         tabBarActiveBackgroundColor: side ? colors.primaryLight : undefined,
         tabBarLabelStyle: labelled
-          ? { fontFamily: font.medium, fontSize: 14 }
-          : { fontFamily: font.medium, fontSize: device.kind === 'phone' ? 11 : 12, lineHeight: 15 },
+          ? { ...fontOf('500'), fontSize: 14 }
+          : { ...fontOf('500'), fontSize: device.kind === 'phone' ? 11 : 12, lineHeight: 15 },
         tabBarItemStyle: labelled ? { borderRadius: 10, marginHorizontal: 10, marginVertical: 2, paddingHorizontal: 12 } : undefined,
         tabBarStyle: side
           ? { borderRightColor: colors.border, backgroundColor: colors.card, width: labelled ? 220 : undefined, paddingTop: 12 }
           : { borderTopColor: colors.border, backgroundColor: colors.card, ...(Platform.OS === 'web' ? { height: device.kind === 'phone' ? 64 : 70 } : {}) },
-        tabBarIcon: ({ color, focused }) => <Icon name={ICONS[route.name][focused ? 1 : 0]} size={22} color={color} />,
+        tabBarIcon: ({ color, focused }) => !side && ANDROID
+          ? <AndroidTabIcon name={ICONS[route.name][focused ? 1 : 0]} color={color} focused={focused} />
+          : <Icon name={ICONS[route.name][focused ? 1 : 0]} size={22} color={color} />,
+        ...nativeBar,
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home', headerShown: false }} />
