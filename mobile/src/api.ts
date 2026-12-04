@@ -114,7 +114,7 @@ export interface Case {
   id: number; student_id: number; student_name: string; student_no: string; student_phone?: string | null;
   student_email?: string | null; program_code: string; college_name?: string; course?: string | null; marks?: string | null; reason: string;
   category: Category; raised_by?: number | null; limited: boolean;
-  priority: Priority; status: CaseStatus; raised_by_name?: string | null; faculty_name?: string | null;
+  priority: Priority; status: CaseStatus; raised_by_name?: string | null; faculty_name?: string | null; advisor_id?: number | null;
   next_appointment?: string | null; created_at: string;
 }
 export type ContactOutcome = 'reached' | 'no_answer' | 'left_message' | 'wrong_number';

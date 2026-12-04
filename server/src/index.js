@@ -653,9 +653,9 @@ app.get('/api/appointments/:id', h((req, res) => {
 app.post('/api/appointments', h((req, res) => {
   required(req.body, 'case_id', 'scheduled_at');
   const k = getCaseForUser(req.user, req.body.case_id);
+  if (k.advisor_id !== req.user.id) throw new HttpError(403, "Only the student's advisor can book counselling");
   const mode = ['in_person', 'phone', 'online'].includes(req.body.mode) ? req.body.mode : 'in_person';
-  const facultyId = req.user.role === 'faculty' ? req.user.id
-    : db.prepare('SELECT faculty_id FROM students WHERE id = ?').get(k.student_id).faculty_id;
+  const facultyId = req.user.id;
   const id = tx(() => {
     const r = db.prepare(`INSERT INTO appointments (case_id, faculty_id, scheduled_at, mode, location, notes)
                           VALUES (?, ?, ?, ?, ?, ?)`)

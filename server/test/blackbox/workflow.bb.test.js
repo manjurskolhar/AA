@@ -110,6 +110,15 @@ describe('a course teacher raises a concern and the advisor handles it', () => {
     assert.equal((await api.call('POST', `/api/cases/${caseId}/contacts`, { token: T.faisal, body: { outcome: 'emailed' } })).status, 400);
     assert.equal((await api.call('GET', `/api/cases/${caseId}`, { token: T.faisal })).body.contacts.length, 2);
   });
+  it('only the advisor books counselling: the chairman and the program assistant cannot', async () => {
+    const body = { case_id: caseId, scheduled_at: new Date(Date.now() + 86400_000).toISOString() };
+    for (const token of [T.chair, T.sara]) {
+      const r = await api.call('POST', '/api/appointments', { token, body });
+      assert.equal(r.status, 403, JSON.stringify(r.body));
+      assert.match(r.body.error, /advisor/);
+    }
+    assert.equal((await api.call('GET', `/api/cases/${caseId}`, { token: T.faisal })).body.status, 'open');
+  });
   it('booking an appointment marks the concern as booked, for the teacher too', async () => {
     assert.equal((await api.call('POST', '/api/appointments', { token: T.faisal, body: { case_id: caseId, scheduled_at: 'not a date' } })).status, 400);
     const when = new Date(Date.now() + 2 * 86400_000).toISOString();

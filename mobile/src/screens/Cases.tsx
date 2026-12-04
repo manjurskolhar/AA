@@ -139,6 +139,7 @@ const OUTCOMES: { value: ContactOutcome; label: string }[] = [
 
 export function CaseDetailScreen({ route, navigation }: any) {
   const { id } = route.params;
+  const { user } = useAuth();
   const k = useLoad(() => api.get<CaseDetail>(`/cases/${id}`), [id]);
   const [outcome, setOutcome] = useState<ContactOutcome | null>(null);
   const [note, setNote] = useState('');
@@ -202,8 +203,12 @@ export function CaseDetailScreen({ route, navigation }: any) {
     <Screen>
       {summary}
 
-      {c.status !== 'resolved' ? (
+      {c.status !== 'resolved' && c.advisor_id === user?.id ? (
         <Button title="Book counselling appointment" icon="calendar-outline" onPress={() => navigation.navigate('ScheduleAppointment', { caseId: c.id, studentName: c.student_name })} />
+      ) : c.status !== 'resolved' ? (
+        <Notice tone="info" title="Booked by the student's advisor">
+          {c.faculty_name ? `${c.faculty_name} books the counselling appointment.` : 'Assign an advisor to this student so they can book counselling.'}
+        </Notice>
       ) : null}
 
       <SectionTitle>Appointments</SectionTitle>
