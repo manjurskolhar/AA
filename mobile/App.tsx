@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { SourceSerif4_600SemiBold, SourceSerif4_700Bold } from '@expo-google-fonts/source-serif-4';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme, NavigationState, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -83,8 +83,6 @@ function useIosTabBar(phone: boolean) {
       borderRadius: 32, borderTopWidth: 0, backgroundColor: 'rgba(255,255,255,0.55)',
       shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 6 },
     },
-    tabBarItemStyle: { borderRadius: 26, marginHorizontal: 2 },
-    tabBarActiveBackgroundColor: 'rgba(20, 50, 92, 0.08)',
     tabBarLabelStyle: { fontSize: 10.5, fontWeight: '600' as const },
     tabBarSafeAreaInsets: { bottom: 0 },
   };
@@ -209,8 +207,19 @@ function useOrientationRule() {
   }, [kind]);
 }
 
+/** Name of the screen on show, followed down through nested navigators. */
+function activeRoute(state: NavigationState | undefined): string | undefined {
+  const route = state?.routes[state.index ?? 0];
+  return route?.state ? activeRoute(route.state as NavigationState) : route?.name;
+}
+
+// Screens with a dark-blue top, where the clock and battery must be white.
+const DARK_TOP = new Set(['Login', 'Tabs', 'HomeTab']);
+
 export default function App() {
   useOrientationRule();
+  const nav = useNavigationContainerRef();
+  const [route, setRoute] = useState<string | undefined>('Login');
   const [fontsLoaded] = useFonts({
     Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SourceSerif4_600SemiBold, SourceSerif4_700Bold,
   });
@@ -218,11 +227,11 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NavigationContainer theme={theme} documentTitle={{ formatter: (o, r) => `${o?.title ?? r?.name ?? 'Home'} | Academic Counselling` }}>
+        <NavigationContainer ref={nav} theme={theme} onReady={() => setRoute(activeRoute(nav.getRootState()))} onStateChange={(st) => setRoute(activeRoute(st))} documentTitle={{ formatter: (o, r) => `${o?.title ?? r?.name ?? 'Home'} | Academic Counselling` }}>
           <Root />
         </NavigationContainer>
       </AuthProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={route && DARK_TOP.has(route) ? 'light' : 'dark'} />
     </SafeAreaProvider>
   );
 }

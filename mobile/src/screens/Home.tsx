@@ -1,7 +1,5 @@
 import React from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
@@ -51,7 +49,6 @@ export default function HomeScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
   const frame = useFrame();
   const bottom = useBottomSpace();
-  const focused = useIsFocused();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
   const upcoming = useLoad(() => api.get<Appointment[]>('/appointments?upcoming=1'));
   // Chairman: status per college. Assistant admin: status per faculty advisor in their program.
