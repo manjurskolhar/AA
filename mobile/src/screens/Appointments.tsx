@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { RefreshControl, SectionList, Switch, Text, View } from 'react-native';
+import { RefreshControl, SectionList, Switch, View } from 'react-native';
 import { api, Appointment, ApptStatus } from '../api';
 import { useAuth } from '../auth';
-import { ContactButtons } from '../components';
+import { AppointmentRow, ContactButtons } from '../components';
 import {
-  Badge, Button, Card, Choice, Empty, ErrorText, Field, Loading, Row, Screen, colors, formatDateTime, humanize, notify,
-  styles, useLoad,
+  Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, Loading, Notice, Row, Screen, SectionTitle, Segmented, Text, colors,
+  formatDateTime, humanize, notify, styles, useLoad,
 } from '../ui';
 
 function dayLabel(iso: string) {
@@ -34,34 +34,32 @@ export function AppointmentsScreen({ navigation }: any) {
 
   return (
     <View style={styles.screen}>
-      <View style={{ padding: 12, paddingBottom: 0 }}>
-        <Choice options={[{ value: 'upcoming', label: 'Scheduled' }, { value: 'past', label: 'History' }]} value={view} onChange={setView} />
+      <View style={{ padding: 16, paddingBottom: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+        <Segmented options={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'past', label: 'History' }]} value={view} onChange={setView} />
+        <ErrorText text={list.error} />
       </View>
-      <ErrorText text={list.error} />
       <SectionList
         sections={sections}
         keyExtractor={(a) => String(a.id)}
-        contentContainerStyle={{ padding: 12, paddingTop: 0 }}
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ padding: 16, paddingTop: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
-        ListEmptyComponent={list.loading ? undefined : <Empty text={view === 'upcoming' ? 'No appointments scheduled.' : 'No past appointments.'} />}
-        renderSectionHeader={({ section }) => <Text style={[styles.section, { marginTop: 10, marginBottom: 6 }]}>{section.title}</Text>}
+        ListEmptyComponent={list.loading ? undefined : (
+          <Empty icon="calendar-clear-outline" text={view === 'upcoming' ? 'No appointments booked. Book one from a concern.' : 'No past appointments yet.'} />
+        )}
+        renderSectionHeader={({ section }) => <Text style={{ fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: 14, marginBottom: 8 }}>{section.title}</Text>}
         renderItem={({ item: a }) => {
           const overdue = a.status === 'scheduled' && new Date(a.scheduled_at) < new Date();
           return (
-            <Card onPress={() => navigation.navigate('AppointmentDetail', { id: a.id })}>
-              <View style={styles.rowBetween}>
-                <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>{a.student_name}</Text>
-                <Text style={{ color: overdue ? colors.danger : colors.primary, fontWeight: '700' }}>
-                  {new Date(a.scheduled_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+            <View>
+              <AppointmentRow a={a} showAdvisor={user?.role !== 'faculty'} showStatus={a.status !== 'scheduled'}
+                onPress={() => navigation.navigate('AppointmentDetail', { id: a.id })} />
+              {overdue ? (
+                <Text style={{ color: colors.danger, fontSize: 12.5, fontWeight: '500', marginTop: -4, marginBottom: 10, marginLeft: 4 }}>
+                  This session has passed. Record how it went.
                 </Text>
-              </View>
-              <Text style={styles.sub} numberOfLines={1}>
-                {humanize(a.mode)}{a.location ? ` - ${a.location}` : ''}{user?.role !== 'faculty' && a.faculty_name ? ` - ${a.faculty_name}` : ''}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
-                {a.status !== 'scheduled' ? <Badge value={a.status} /> : overdue ? <Badge value="open" label="Needs update" /> : null}
-              </View>
-            </Card>
+              ) : null}
+            </View>
           );
         }}
       />
@@ -92,19 +90,23 @@ export function AppointmentDetailScreen({ route, navigation }: any) {
       await api.put(`/appointments/${a.id}`, { status: result, outcome, follow_up: followUp });
       setResult(null);
       ap.reload();
-      if (result === 'completed' && !followUp) notify('Saved', 'The concern has been marked resolved.');
+      if (result === 'completed' && !followUp) notify('Session recorded', 'The concern is now marked as solved.');
     } catch (e: any) { notify('Could not save', e.message); } finally { setBusy(false); }
   };
 
   return (
     <Screen>
       <Card>
-        <View style={styles.rowBetween}>
-          <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text, flex: 1 }}>{a.student_name}</Text>
-          <Badge value={a.status} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Avatar name={a.student_name} size={56} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.h1}>{a.student_name}</Text>
+            <Text style={styles.sub}>Student ID {a.student_no}  ·  {a.program_code}</Text>
+          </View>
         </View>
-        <Text style={styles.sub}>{a.student_no} - {a.program_code}</Text>
-        <View style={{ marginTop: 10 }}>
+        <View style={{ marginTop: 12 }}><Badge value={a.status} /></View>
+        <ContactButtons phone={a.student_phone} />
+        <View style={{ marginTop: 12 }}>
           <Row label="When" value={formatDateTime(a.scheduled_at)} />
           <Row label="Type" value={humanize(a.mode)} />
           <Row label={a.mode === 'online' ? 'Link' : 'Location'} value={a.location} />
@@ -115,17 +117,22 @@ export function AppointmentDetailScreen({ route, navigation }: any) {
           <Row label="Notes" value={a.notes} />
           <Row label="Outcome" value={a.outcome} />
         </View>
-        <ContactButtons phone={a.student_phone} />
       </Card>
 
-      <Button title="Open concern" variant="secondary" onPress={() => navigation.navigate('CaseDetail', { id: a.case_id })} />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Button title="View concern" icon="flag-outline" variant="secondary" style={{ flex: 1 }}
+          onPress={() => navigation.navigate('CaseDetail', { id: a.case_id })} />
+        {a.status === 'scheduled' ? (
+          <Button title="Reschedule" icon="time-outline" variant="secondary" style={{ flex: 1 }}
+            onPress={() => navigation.navigate('ScheduleAppointment', { caseId: a.case_id, studentName: a.student_name, appointment: a })} />
+        ) : null}
+      </View>
 
       {a.status === 'scheduled' ? (
         <>
-          <Button title="Reschedule" variant="secondary"
-            onPress={() => navigation.navigate('ScheduleAppointment', { caseId: a.case_id, studentName: a.student_name, appointment: a })} />
-          <Card style={{ marginTop: 14 }}>
-            <Choice label="After the session" options={RESULTS} value={result} onChange={setResult} />
+          <SectionTitle>Record the session</SectionTitle>
+          <Card>
+            <Choice label="How did it go?" options={RESULTS} value={result} onChange={setResult} />
             {result ? (
               <>
                 <Field label={result === 'completed' ? 'What was discussed / agreed' : 'Note'} value={outcome} onChangeText={setOutcome} multiline
@@ -136,7 +143,7 @@ export function AppointmentDetailScreen({ route, navigation }: any) {
                     <Switch value={followUp} onValueChange={setFollowUp} />
                   </View>
                 ) : null}
-                <Button title="Save" onPress={save} loading={busy} />
+                <Button title="Save session record" icon="checkmark" onPress={save} loading={busy} />
               </>
             ) : null}
           </Card>

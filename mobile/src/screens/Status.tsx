@@ -1,8 +1,10 @@
 import React from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { Card, Empty, ErrorText, Loading, colors, formatDate, styles, useLoad } from '../ui';
+import {
+  Card, Empty, ErrorText, Icon, Loading, Text, colors, formatDate, styles, useLoad,
+} from '../ui';
 
 export interface StatusCounts {
   students: number; total: number; open: number; scheduled: number; resolved: number; waiting_long: number;
@@ -13,44 +15,53 @@ interface ProgramStatus extends StatusCounts {
 }
 interface AdvisorStatus extends StatusCounts { id: number | null; name: string; email?: string | null; oldest_open?: string | null }
 
-function Count({ n, label, color, bg }: { n: number; label: string; color: string; bg: string }) {
+function Legend({ n, label, color }: { n: number; label: string; color: string }) {
   return (
-    <View style={{ backgroundColor: bg, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8, alignItems: 'center', flex: 1 }}>
-      <Text style={{ color, fontSize: 18, fontWeight: '700' }}>{n}</Text>
-      <Text style={{ color, fontSize: 11, fontWeight: '600' }}>{label}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+      <Text style={{ fontSize: 13, color: colors.muted }}>{label}</Text>
+      <Text style={{ fontSize: 13, fontWeight: '600' }}>{n}</Text>
     </View>
   );
 }
 
-/** One group's concern status: counts, a solved bar, and a warning for concerns left waiting. */
+/** One group's concern status: a stacked bar of to call / booked / solved, and a warning for concerns left waiting. */
 export function StatusCard({ title, subtitle, c, onPress }: { title: string; subtitle?: string; c: StatusCounts; onPress?: () => void }) {
   const pct = c.total ? Math.round((c.resolved / c.total) * 100) : 0;
+  const seg = (n: number) => (c.total ? `${(n / c.total) * 100}%` : '0%') as `${number}%`;
   return (
     <Card onPress={onPress}>
-      <View style={styles.rowBetween}>
-        <Text style={[styles.title, { flex: 1 }]} numberOfLines={2}>{title}</Text>
-        {onPress ? <Text style={{ color: colors.primary, fontSize: 18 }}>›</Text> : null}
-      </View>
-      <Text style={styles.sub}>
-        {subtitle ? `${subtitle} - ` : ''}{c.students} student{c.students === 1 ? '' : 's'} - {c.total} concern{c.total === 1 ? '' : 's'}
-      </Text>
-      <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
-        <Count n={c.open} label="To call" color={colors.danger} bg={colors.dangerLight} />
-        <Count n={c.scheduled} label="Booked" color={colors.warn} bg={colors.warnLight} />
-        <Count n={c.resolved} label="Solved" color={colors.ok} bg={colors.okLight} />
-      </View>
-      {c.total ? (
-        <View style={{ marginTop: 10 }}>
-          <View style={{ height: 8, backgroundColor: colors.border, borderRadius: 4, overflow: 'hidden', flexDirection: 'row' }}>
-            <View style={{ width: `${pct}%`, backgroundColor: colors.ok }} />
-          </View>
-          <Text style={[styles.hint, { marginTop: 4 }]}>{pct}% of concerns solved</Text>
+      <View style={[styles.rowBetween, { alignItems: 'flex-start' }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title} numberOfLines={2}>{title}</Text>
+          <Text style={styles.sub}>
+            {subtitle ? `${subtitle}  ·  ` : ''}{c.students} student{c.students === 1 ? '' : 's'}  ·  {c.total} concern{c.total === 1 ? '' : 's'}
+          </Text>
         </View>
-      ) : null}
+        {c.total ? (
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={{ fontSize: 20, fontWeight: '700', color: pct >= 75 ? colors.ok : pct >= 40 ? colors.warn : colors.danger }}>{pct}%</Text>
+            <Text style={{ fontSize: 11.5, color: colors.muted }}>solved</Text>
+          </View>
+        ) : onPress ? <Icon name="chevron-forward" size={18} color={colors.borderStrong} /> : null}
+      </View>
+      <View style={{ height: 8, backgroundColor: '#EBEEF2', borderRadius: 4, overflow: 'hidden', flexDirection: 'row', marginTop: 14 }}>
+        <View style={{ width: seg(c.resolved), backgroundColor: colors.ok }} />
+        <View style={{ width: seg(c.scheduled), backgroundColor: '#D9A21B' }} />
+        <View style={{ width: seg(c.open), backgroundColor: colors.danger }} />
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 10 }}>
+        <Legend n={c.open} label="To call" color={colors.danger} />
+        <Legend n={c.scheduled} label="Booked" color="#D9A21B" />
+        <Legend n={c.resolved} label="Solved" color={colors.ok} />
+      </View>
       {c.waiting_long ? (
-        <Text style={{ color: colors.danger, marginTop: 6, fontWeight: '600', fontSize: 13 }}>
-          {c.waiting_long} waiting more than 7 days without action
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, backgroundColor: colors.dangerLight, padding: 8, borderRadius: 8 }}>
+          <Icon name="time" size={15} color={colors.danger} />
+          <Text style={{ color: colors.danger, fontWeight: '500', fontSize: 13, flex: 1 }}>
+            {c.waiting_long} waiting more than 7 days with no action
+          </Text>
+        </View>
       ) : null}
     </Card>
   );
@@ -99,9 +110,9 @@ export function ProgramStatusScreen({ route, navigation }: any) {
   return (
     <List load={load} totalTitle={route.params?.collegeName ? `All programs` : undefined} empty="No programs in this college."
       render={(p) => (
-        <StatusCard key={p.id} title={`${p.code} - ${p.name}`}
+        <StatusCard key={p.id} title={`${p.code}  ·  ${p.name}`}
           subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} c={p}
-          onPress={() => navigation.navigate('AdvisorStatus', { programId: p.id, programName: `${p.code} - ${p.name}` })} />
+          onPress={() => navigation.navigate('AdvisorStatus', { programId: p.id, programName: `${p.code}  ·  ${p.name}` })} />
       )} />
   );
 }
@@ -115,7 +126,7 @@ export function AdvisorStatusScreen({ route, navigation }: any) {
     <List load={load} totalTitle="Whole program" empty="No students in this program yet."
       render={(a) => (
         <StatusCard key={a.id ?? 'none'} title={a.name}
-          subtitle={a.oldest_open ? `oldest waiting since ${formatDate(a.oldest_open)}` : undefined} c={a}
+          subtitle={a.oldest_open ? `Oldest waiting since ${formatDate(a.oldest_open)}` : undefined} c={a}
           onPress={a.total ? () => navigation.navigate('CaseList', {
             title: a.name, program_id: programId, advisor_id: a.id ?? 'none',
           }) : undefined} />

@@ -1,21 +1,19 @@
 import React, { useLayoutEffect, useState } from 'react';
-import { FlatList, Linking, Platform, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { FlatList, Linking, Platform, Pressable, RefreshControl, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { api, BASE_URL, Course, courseTitle, RosterStudent, RosterUploadSummary } from '../api';
 import {
-  Badge, Button, Card, Empty, ErrorText, Field, Loading, Screen, colors, confirm, notify, styles, useLoad,
+  Avatar, Badge, Button, Card, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Screen, SearchBar, SectionTitle, Step,
+  Text, colors, confirm, notify, styles, useLoad,
 } from '../ui';
+import { FilePickBox, UploadSummaryCard } from '../components';
 
 // ---------- My courses ----------
 export function CoursesScreen({ navigation }: any) {
   const list = useLoad(() => api.get<Course[]>('/courses'));
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => (
-        <Pressable onPress={() => navigation.navigate('CourseForm')} style={{ paddingHorizontal: 12 }}>
-          <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 16 }}>+ Add</Text>
-        </Pressable>
-      ),
+      headerRight: () => <HeaderIcon icon="add-circle-outline" label="Add a course" onPress={() => navigation.navigate('CourseForm')} />,
     });
   }, [navigation]);
   return (
@@ -24,23 +22,27 @@ export function CoursesScreen({ navigation }: any) {
       <FlatList
         data={list.data || []}
         keyExtractor={(c) => String(c.id)}
-        contentContainerStyle={{ padding: 12 }}
+        contentContainerStyle={{ padding: 16, maxWidth: 760, width: '100%', alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>
-            <Empty text="Add the courses you teach, then upload each course's student list." />
-            <Button title="Add a course" onPress={() => navigation.navigate('CourseForm')} />
+            <Empty icon="book-outline" text="Add the courses you teach, then upload each course's student list. You can then raise concerns about students in one tap." />
+            <Button title="Add a course" icon="add" onPress={() => navigation.navigate('CourseForm')} />
           </View>
         )}
         renderItem={({ item: c }) => (
-          <Card onPress={() => navigation.navigate('CourseDetail', { id: c.id, title: `${c.code}${c.section ? ` (${c.section})` : ''}` })}>
-            <View style={styles.rowBetween}>
-              <Text style={[styles.title, { flex: 1 }]}>{c.code}{c.section ? ` - section ${c.section}` : ''}</Text>
-              {c.active_concerns ? <Badge value="open" label={`${c.active_concerns} concerns`} /> : null}
-            </View>
-            <Text style={styles.sub}>{c.name}</Text>
-            <Text style={styles.hint}>{c.student_count} students</Text>
-          </Card>
+          <ListItem
+            onPress={() => navigation.navigate('CourseDetail', { id: c.id, title: `${c.code}${c.section ? ` (${c.section})` : ''}` })}
+            left={
+              <View style={{ width: 44, height: 44, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="book" size={20} color={colors.primary} />
+              </View>
+            }
+            title={`${c.code}${c.section ? `  ·  Section ${c.section}` : ''}`}
+            subtitle={c.name}
+            meta={`${c.student_count} student${c.student_count === 1 ? '' : 's'}`}
+            right={c.active_concerns ? <Badge value="open" label={`${c.active_concerns} open`} /> : undefined}
+          />
         )}
       />
     </View>
@@ -65,7 +67,7 @@ export function CourseFormScreen({ navigation }: any) {
       <Field label="Course code *" value={f.code} onChangeText={(v) => setF({ ...f, code: v })} autoCapitalize="characters" placeholder="e.g. MATH 106" />
       <Field label="Course name *" value={f.name} onChangeText={(v) => setF({ ...f, name: v })} placeholder="e.g. Calculus I" />
       <Field label="Section" value={f.section} onChangeText={(v) => setF({ ...f, section: v })} placeholder="e.g. 101" />
-      <Button title="Save course" onPress={save} loading={busy} disabled={!f.code.trim() || !f.name.trim()} />
+      <Button title="Save course" icon="checkmark" onPress={save} loading={busy} disabled={!f.code.trim() || !f.name.trim()} />
     </Screen>
   );
 }
@@ -83,8 +85,8 @@ export function CourseDetailScreen({ route, navigation }: any) {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <Pressable onPress={() => { setSelecting((v) => !v); setSelected(new Set()); }} style={{ paddingHorizontal: 12 }}>
-          <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 16 }}>{selecting ? 'Cancel' : 'Select'}</Text>
+        <Pressable onPress={() => { setSelecting((v) => !v); setSelected(new Set()); }} style={{ paddingHorizontal: 12 }} hitSlop={8}>
+          <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 15 }}>{selecting ? 'Cancel' : 'Select'}</Text>
         </Pressable>
       ),
     });
@@ -125,56 +127,66 @@ export function CourseDetailScreen({ route, navigation }: any) {
       <FlatList
         data={students}
         keyExtractor={(s) => String(s.id)}
-        contentContainerStyle={{ padding: 12, paddingBottom: selecting ? 100 : 40 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: selecting ? 110 : 48, maxWidth: 760, width: '100%', alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={data.loading} onRefresh={data.reload} />}
         ListHeaderComponent={
           <View>
-            <Text style={styles.title}>{course!.label}</Text>
-            <Text style={[styles.sub, { marginBottom: 10 }]}>
-              {data.data.students.length} students - {selecting ? 'tap students to select them' : 'tap a student to raise a concern'}
+            <Card>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ width: 44, height: 44, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="book" size={20} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>{course!.label}</Text>
+                  <Text style={styles.sub}>{data.data.students.length} student{data.data.students.length === 1 ? '' : 's'} enrolled</Text>
+                </View>
+              </View>
+              <Button title="Upload student list" icon="cloud-upload-outline" variant="secondary" style={{ marginTop: 14 }}
+                onPress={() => navigation.navigate('RosterUpload', { id, label: course!.label })} />
+            </Card>
+            <Text style={[styles.hint, { marginBottom: 10, marginTop: 2 }]}>
+              {selecting ? 'Tap students to select them, then raise one concern for all.' : 'Tap a student to raise a concern, or use Select for several at once.'}
             </Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-              <Button title="Upload student list" small style={{ flex: 1 }} onPress={() => navigation.navigate('RosterUpload', { id, label: course!.label })} />
-            </View>
-            {data.data.students.length > 8 ? (
-              <TextInput value={q} onChangeText={setQ} placeholder="Find in this course" placeholderTextColor="#9AA4AF"
-                style={[styles.input, { marginBottom: 10 }]} autoCapitalize="none" />
-            ) : null}
+            {data.data.students.length > 8 ? <SearchBar value={q} onChangeText={setQ} placeholder="Find in this course" /> : null}
           </View>
         }
-        ListEmptyComponent={<Empty text="No students yet. Upload the course's student list (Excel) or add students by ID below." />}
+        ListEmptyComponent={<Empty icon="people-outline" text="No students yet. Upload the course's student list from Excel, or add students by ID below." />}
         renderItem={({ item: s }) => {
           const on = selected.has(s.id);
           return (
-            <Card onPress={() => (selecting ? toggle(s.id) : raiseFor([s]))}
-              style={on ? { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.primaryLight } : undefined}>
-              <View style={styles.rowBetween}>
-                {selecting ? (
-                  <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.primary,
-                    backgroundColor: on ? colors.primary : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-                    {on ? <Text style={{ color: '#fff', fontWeight: '700' }}>✓</Text> : null}
-                  </View>
-                ) : null}
-                <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>{s.name}</Text>
-                {s.active_concerns ? <Badge value="open" label="Concern raised" /> : null}
-              </View>
-              <Text style={styles.sub}>{s.student_no} - {s.program_code}</Text>
-              <Text style={styles.hint}>Advisor: {s.faculty_name || 'not assigned yet'}</Text>
-            </Card>
+            <ListItem
+              onPress={() => (selecting ? toggle(s.id) : raiseFor([s]))}
+              style={on ? { borderColor: colors.primary, backgroundColor: colors.primaryLight } : undefined}
+              left={selecting ? (
+                <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: on ? colors.primary : colors.borderStrong,
+                  backgroundColor: on ? colors.primary : colors.card, alignItems: 'center', justifyContent: 'center' }}>
+                  {on ? <Icon name="checkmark" size={16} color="#fff" /> : null}
+                </View>
+              ) : <Avatar name={s.name} />}
+              title={s.name}
+              subtitle={`${s.student_no}  ·  ${s.program_code}`}
+              meta={`Advisor: ${s.faculty_name || 'not assigned yet'}`}
+              right={s.active_concerns ? <Badge value="open" label="Concern raised" /> : undefined}
+            />
           );
         }}
         ListFooterComponent={selecting ? undefined : (
-          <View style={{ marginTop: 16 }}>
-            <Field label="Add a student by ID" value={addNo} onChangeText={setAddNo} autoCapitalize="none" placeholder="e.g. 441000101" />
-            <Button title="Add to course" small variant="secondary" onPress={addStudent} disabled={!addNo.trim()} />
-            <Button title="Delete course" small variant="danger" onPress={removeCourse} style={{ marginTop: 24 }} />
+          <View>
+            <SectionTitle>Add a student by ID</SectionTitle>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+              <View style={{ flex: 1 }}>
+                <Field label="Student ID" value={addNo} onChangeText={setAddNo} autoCapitalize="none" placeholder="e.g. 441000101" />
+              </View>
+              <Button title="Add" icon="add" variant="secondary" onPress={addStudent} disabled={!addNo.trim()} style={{ marginTop: 21 }} />
+            </View>
+            <Button title="Delete course" icon="trash-outline" variant="danger" onPress={removeCourse} style={{ marginTop: 16 }} />
           </View>
         )}
       />
       {selecting ? (
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 12, backgroundColor: colors.bg,
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: colors.card,
           borderTopWidth: 1, borderTopColor: colors.border }}>
-          <Button title={selected.size ? `Raise concern for ${selected.size} student${selected.size === 1 ? '' : 's'}` : 'Select students'}
+          <Button icon="flag-outline" title={selected.size ? `Raise concern for ${selected.size} student${selected.size === 1 ? '' : 's'}` : 'Select students'}
             disabled={!selected.size} onPress={() => raiseFor(data.data!.students.filter((s) => selected.has(s.id)))} />
         </View>
       ) : null}
@@ -223,32 +235,37 @@ export function RosterUploadScreen({ route, navigation }: any) {
   return (
     <Screen>
       <Card>
-        <Text style={styles.title}>Student list for {label}</Text>
-        <Text style={[styles.sub, { marginTop: 6 }]}>
-          Excel (.xlsx) or CSV with a Student ID column. Students not in the system yet need Name and Program columns too;
-          they are added without an advisor until their advisor uploads them.
-        </Text>
-        <Button title="Download the Excel template" variant="ghost" onPress={() => Linking.openURL(`${BASE_URL}/api/public/roster-template`)} />
-      </Card>
-      <Button title={file ? `Selected: ${file.name}` : 'Choose Excel file'} variant={file ? 'secondary' : 'primary'} onPress={pick} />
-      <ErrorText text={error} />
-      {file && !result ? <Button title="Check file" variant="secondary" onPress={() => send(true)} loading={busy && !preview} /> : null}
-      {shown ? (
-        <Card style={{ marginTop: 10 }}>
-          <Text style={styles.title}>{result ? 'Import finished' : 'Check result'}</Text>
-          <Text style={[styles.sub, { marginTop: 6 }]}>
-            {shown.total} rows: {shown.enrolled} {result ? 'added to the course' : 'to add'}
-            {shown.created ? ` (${shown.created} new to the system)` : ''}, {shown.already} already in the course, {shown.skipped} with problems
+        <Step n={1} title="Prepare the class list">
+          <Text style={styles.sub}>
+            A Student ID column is enough for students already in the system. For new students, add Name and Program
+            columns; they are added without an advisor until their advisor uploads them.
           </Text>
-          {shown.errors.slice(0, 50).map((e, i) => (
-            <Text key={i} style={{ color: colors.danger, marginTop: 6, fontSize: 14 }}>
-              Row {e.row}{e.student_no ? ` (${e.student_no})` : ''}: {e.message}
-            </Text>
-          ))}
-        </Card>
+          <Button title="Download template" icon="download-outline" variant="secondary" small style={{ alignSelf: 'flex-start', marginTop: 10 }}
+            onPress={() => Linking.openURL(`${BASE_URL}/api/public/roster-template`)} />
+        </Step>
+        <Step n={2} title={`Select the file for ${label}`}>
+          <FilePickBox fileName={file?.name} onPress={pick} />
+        </Step>
+        <Step n={3} title="Check, then add">
+          <Text style={styles.sub}>Checking shows what will change before anything is saved.</Text>
+          {file && !result ? (
+            <Button title="Check file" icon="search-outline" variant="secondary" onPress={() => send(true)} loading={busy && !preview} style={{ marginTop: 10 }} />
+          ) : null}
+        </Step>
+      </Card>
+      <ErrorText text={error} />
+      {shown ? (
+        <UploadSummaryCard title={result ? 'Class list updated' : 'Check result'} errors={shown.errors} counts={[
+          { n: shown.enrolled, label: result ? 'Added' : 'To add', tone: 'ok' },
+          { n: shown.already, label: 'Already enrolled', tone: 'info' },
+          { n: shown.skipped, label: 'Problems', tone: shown.skipped ? 'danger' : 'muted' },
+        ]} />
       ) : null}
-      {preview && preview.enrolled > 0 ? <Button title={`Add ${preview.enrolled} students to the course`} onPress={() => send(false)} loading={busy} /> : null}
-      {result ? <Button title="Back to course" onPress={() => navigation.goBack()} /> : null}
+      {shown?.created ? <Text style={[styles.hint, { marginTop: -2, marginBottom: 8 }]}>{shown.created} of these {result ? 'were' : 'will be'} new to the system.</Text> : null}
+      {preview && preview.enrolled > 0 ? (
+        <Button title={`Add ${preview.enrolled} student${preview.enrolled === 1 ? '' : 's'} to the course`} icon="checkmark" onPress={() => send(false)} loading={busy} />
+      ) : null}
+      {result ? <Button title="Back to course" icon="arrow-back" onPress={() => navigation.goBack()} /> : null}
     </Screen>
   );
 }

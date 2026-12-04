@@ -1,84 +1,121 @@
 import React, { useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 import { api, AuditEntry, College, Program, Role, User } from '../api';
 import { useAuth } from '../auth';
 import {
-  Badge, Button, Card, Choice, Empty, ErrorText, Field, Row, Screen, SectionTitle, colors, confirm, formatDateTime, notify, styles,
-  useLoad,
+  Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, Icon, IconName, ListItem, Notice, ProfileHeader, Row, Screen,
+  SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, styles, useLoad,
 } from '../ui';
 
-const ROLE_LABEL: Record<Role, string> = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Admin', faculty: 'Faculty' };
-const ADD_LABEL: Record<Role, string> = { admin: 'Advising Unit account', assistant: 'assistant admin', faculty: 'faculty' };
+const ROLE_LABEL: Record<Role, string> = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Administrator', faculty: 'Faculty Advisor' };
+const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', assistant: 'Add assistant administrator', faculty: 'Add faculty member' };
+
+type MenuItem = { title: string; sub?: string; icon: IconName; onPress: () => void; tone?: string };
+
+/** Grouped settings-style menu: one card, rows separated by thin lines. */
+function Menu({ items }: { items: MenuItem[] }) {
+  return (
+    <Card style={{ padding: 0, overflow: 'hidden' }}>
+      {items.map((it, i) => (
+        <Pressable key={it.title} onPress={it.onPress}
+          style={({ pressed }) => [{
+            flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 14,
+            borderTopWidth: i ? 1 : 0, borderTopColor: colors.border,
+          }, pressed && { backgroundColor: '#F7F8FA' }]}>
+          <View style={{ width: 34, height: 34, borderRadius: 9, backgroundColor: it.tone ? colors.dangerLight : colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={it.icon} size={18} color={it.tone || colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, it.tone ? { color: it.tone } : null]}>{it.title}</Text>
+            {it.sub ? <Text style={[styles.sub, { marginTop: 1 }]} numberOfLines={2}>{it.sub}</Text> : null}
+          </View>
+          {!it.tone ? <Icon name="chevron-forward" size={18} color={colors.borderStrong} /> : null}
+        </Pressable>
+      ))}
+    </Card>
+  );
+}
 
 export function MoreScreen({ navigation }: any) {
   const { user, signOut } = useAuth();
-  const item = (title: string, sub: string, screen: string, params?: object) => (
-    <Card onPress={() => navigation.navigate(screen, params)}>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.sub}>{sub}</Text>
-    </Card>
-  );
+  const go = (screen: string, params?: object) => () => navigation.navigate(screen, params);
+  const signOutNow = async () => { if (await confirm('Sign out', 'Sign out of this device?', 'Sign out')) signOut(); };
   return (
     <Screen>
+      {user ? (
+        <Card>
+          <ProfileHeader name={user.name} lines={[ROLE_LABEL[user.role] !== user.name ? ROLE_LABEL[user.role] : null, user.program_name || user.college_name, user.email]} />
+        </Card>
+      ) : null}
+
       {user?.role === 'admin' ? (
         <>
-          <SectionTitle>Status</SectionTitle>
-          {item('Status of colleges and programs', 'How many concerns are waiting, booked and solved', 'CollegeStatus')}
+          <SectionTitle>Reports</SectionTitle>
+          <Menu items={[
+            { title: 'Colleges and programs status', sub: 'Concerns waiting, booked and solved', icon: 'stats-chart', onPress: go('CollegeStatus') },
+          ]} />
           <SectionTitle>Administration</SectionTitle>
-          {item('Colleges and programs', 'Set up the colleges and the programs under them', 'Colleges')}
-          {item('Assistant administrators', 'One per program, under each college', 'Users', { role: 'assistant' })}
-          {item('Faculty', 'Advisors and course teachers', 'Users', { role: 'faculty' })}
-          {item('Academic Advising Unit', 'The chairman and anyone else with access to the whole university', 'Users', { role: 'admin' })}
+          <Menu items={[
+            { title: 'Colleges and programs', sub: 'Set up colleges and their programs', icon: 'business', onPress: go('Colleges') },
+            { title: 'Assistant administrators', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+            { title: 'Academic Advising Unit', sub: 'Accounts with university-wide access', icon: 'shield-checkmark', onPress: go('Users', { role: 'admin' }) },
+          ]} />
           <SectionTitle>Security</SectionTitle>
-          {item('Activity log', 'Who signed in, opened or changed student records', 'Audit')}
+          <Menu items={[
+            { title: 'Activity log', sub: 'Sign-ins and access to student records', icon: 'document-lock', onPress: go('Audit') },
+          ]} />
         </>
       ) : null}
       {user?.role === 'assistant' ? (
         <>
-          <SectionTitle>Status</SectionTitle>
-          {item('Status by faculty', `Which advisors in ${user.program_name || 'your program'} have solved their concerns`, 'AdvisorStatus')}
+          <SectionTitle>Reports</SectionTitle>
+          <Menu items={[
+            { title: 'Status by faculty advisor', sub: `Progress of advisors in ${user.program_name || 'your program'}`, icon: 'stats-chart', onPress: go('AdvisorStatus') },
+          ]} />
           <SectionTitle>Your college</SectionTitle>
-          {item('Faculty', `Faculty members in ${user.college_name || 'your college'}`, 'Users', { role: 'faculty' })}
+          <Menu items={[
+            { title: 'Faculty', sub: `Faculty members in ${user.college_name || 'your college'}`, icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+          ]} />
         </>
       ) : null}
       {user?.role === 'faculty' ? (
         <>
           <SectionTitle>Students</SectionTitle>
-          {item('Upload my advisees', 'Import the students you counsel from an Excel sheet', 'UploadStudents')}
+          <Menu items={[
+            { title: 'Upload my advisees', sub: 'Import the students you counsel from Excel', icon: 'cloud-upload', onPress: go('UploadStudents') },
+          ]} />
         </>
       ) : null}
+
       <SectionTitle>Account</SectionTitle>
-      <Card>
-        <Text style={styles.title}>{user?.name}</Text>
-        <Text style={styles.sub}>{user?.email}</Text>
-        <Text style={styles.sub}>{user && ROLE_LABEL[user.role]}{user?.program_name ? ` - ${user.program_name}` : ''}</Text>
-      </Card>
-      {item('Change password', 'Use at least 8 characters', 'ChangePassword')}
-      <Button title="Sign out" variant="danger" onPress={async () => { if (await confirm('Sign out', 'Sign out of this device?', 'Sign out')) signOut(); }} />
+      <Menu items={[
+        { title: 'Change password', icon: 'key', onPress: go('ChangePassword') },
+        { title: 'Sign out', icon: 'log-out-outline', onPress: signOutNow, tone: colors.danger },
+      ]} />
     </Screen>
   );
 }
 
 export function UsersScreen({ route, navigation }: any) {
   const role: Role = route.params?.role || 'faculty';
+  const [q, setQ] = useState('');
   const list = useLoad(() => api.get<User[]>(`/users?role=${role}`), [role]);
+  const rows = (list.data || []).filter((u) => !q || `${u.name} ${u.email}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <Screen>
-      <Button title={`+ Add ${ADD_LABEL[role]}`} onPress={() => navigation.navigate('UserForm', { role })} />
+      <Button title={ADD_LABEL[role]} icon="person-add-outline" onPress={() => navigation.navigate('UserForm', { role })} />
+      <View style={{ height: 12 }} />
+      {(list.data?.length || 0) > 6 ? <SearchBar value={q} onChangeText={setQ} placeholder="Search by name or email" /> : null}
       <ErrorText text={list.error} />
-      {list.data?.length === 0 ? <Empty text="Nobody here yet." /> : null}
-      {list.data?.map((u) => (
-        <Card key={u.id} onPress={() => navigation.navigate('UserForm', { role, user: u })}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.title, { flex: 1 }]}>{u.name}</Text>
-            {!u.active ? <Badge value="cancelled" label="Inactive" /> : null}
-          </View>
-          <Text style={styles.sub}>{u.email}</Text>
-          <Text style={styles.sub}>
-            {[u.program_name, u.college_name].filter(Boolean).join(' - ')}
-            {role === 'faculty' ? `${u.college_name ? ' - ' : ''}${u.student_count} advisees` : ''}
-          </Text>
-        </Card>
+      {list.data?.length === 0 ? <Empty icon="people-outline" text="No accounts yet." /> : null}
+      {rows.map((u) => (
+        <ListItem key={u.id} onPress={() => navigation.navigate('UserForm', { role, user: u })}
+          left={<Avatar name={u.name} tone={u.active ? 'primary' : 'muted'} />}
+          title={u.name}
+          subtitle={u.email}
+          meta={[u.program_name, u.college_name, role === 'faculty' ? `${u.student_count} advisee${u.student_count === 1 ? '' : 's'}` : null].filter(Boolean).join('  ·  ')}
+          right={!u.active ? <Badge value="cancelled" label="Inactive" /> : undefined} />
       ))}
     </Screen>
   );
@@ -106,7 +143,7 @@ export function UserFormScreen({ route, navigation }: any) {
         await api.put(`/users/${existing.id}`, { name: f.name, phone: f.phone, active, password: f.password || undefined });
       } else {
         await api.post('/users', { ...f, role, college_id: collegeId, program_id: programId });
-        notify('Account created', `Give ${f.name} the email and temporary password privately (not in a group chat). They must change it at first sign-in.`);
+        notify('Account created', `Give ${f.name} the email and temporary password privately, not in a group chat. They will choose their own password at first sign-in.`);
       }
       navigation.goBack();
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
@@ -114,39 +151,49 @@ export function UserFormScreen({ route, navigation }: any) {
 
   const programOptions = (programs.data || [])
     .filter((p) => !collegeId || p.college_id === collegeId)
-    .map((p) => ({ value: p.id, label: `${p.code} - ${p.name}` }));
+    .map((p) => ({ value: p.id, label: `${p.code}  ·  ${p.name}` }));
 
   return (
     <Screen>
+      {existing ? (
+        <Card><ProfileHeader name={existing.name} lines={[ROLE_LABEL[existing.role], existing.program_name || existing.college_name]} /></Card>
+      ) : (
+        <Notice tone="info" title={ROLE_LABEL[role]}>
+          {role === 'assistant' ? 'Sees the students, concerns and advisors of one program.'
+            : role === 'faculty' ? 'Advises their own students and raises concerns about students in their courses.'
+              : 'Sees and manages the whole university.'}
+        </Notice>
+      )}
       <ErrorText text={error} />
-      <Field label="Full name *" value={f.name} onChangeText={set('name')} />
-      <Field label="Email *" value={f.email} onChangeText={set('email')} editable={!existing} autoCapitalize="none" keyboardType="email-address" />
-      <Field label="Phone" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
-      <Field label={existing ? 'New password (leave empty to keep)' : 'Temporary password *'} value={f.password}
+      <Field label="Full name" value={f.name} onChangeText={set('name')} placeholder="e.g. Dr. Sara Ahmed" />
+      <Field label="University email" value={f.email} onChangeText={set('email')} editable={!existing} autoCapitalize="none" keyboardType="email-address"
+        placeholder="name@university.edu" />
+      <Field label="Phone (optional)" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
+      <Field label={existing ? 'Reset password (leave empty to keep)' : 'Temporary password'} value={f.password}
         onChangeText={set('password')} secureTextEntry
-        hint="At least 8 characters with letters and numbers. They must choose their own password at first sign-in." />
+        hint="At least 8 characters with letters and numbers. They will be asked to choose their own password at first sign-in." />
 
       {!existing && me?.role === 'admin' && role !== 'admin' ? (
         <>
-          <Choice label="College *" options={(colleges.data || []).map((c) => ({ value: c.id, label: c.name }))}
+          <Choice label="College" options={(colleges.data || []).map((c) => ({ value: c.id, label: c.name }))}
             value={collegeId} onChange={(v) => { setCollegeId(v); setProgramId(null); }} />
           {role === 'assistant' ? (
-            <Choice label="Program *" options={programOptions} value={programId} onChange={setProgramId} />
+            collegeId ? <Choice label="Program" options={programOptions} value={programId} onChange={setProgramId} />
+              : <Text style={[styles.hint, { marginTop: -8, marginBottom: 16 }]}>Choose a college to see its programs.</Text>
           ) : null}
         </>
       ) : null}
       {existing ? (
-        <>
-          <Row label="College" value={existing.college_name} />
-          <Row label="Program" value={existing.program_name} />
-          <View style={[styles.rowBetween, { marginVertical: 14 }]}>
-            <Text style={{ color: colors.text, fontSize: 16 }}>Account active</Text>
-            <Switch value={active} onValueChange={setActive} />
+        <Card style={[styles.rowBetween, { marginVertical: 8 }] as any}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>Account active</Text>
+            <Text style={styles.sub}>Turning this off signs them out everywhere.</Text>
           </View>
-        </>
+          <Switch value={active} onValueChange={setActive} trackColor={{ true: colors.primary, false: colors.borderStrong }} />
+        </Card>
       ) : null}
-      <Button title={existing ? 'Save changes' : 'Create account'} onPress={save} loading={busy}
-        disabled={!f.name || !f.email || (!existing && !f.password)} />
+      <Button title={existing ? 'Save changes' : 'Create account'} icon="checkmark" onPress={save} loading={busy}
+        disabled={!f.name || !f.email || (!existing && !f.password)} style={{ marginTop: 8 }} />
     </Screen>
   );
 }
@@ -181,33 +228,57 @@ export function CollegesScreen() {
     <Screen>
       <ErrorText text={error || colleges.error} />
       <Card>
-        <Field label="New college" value={newCollege} onChangeText={setNewCollege} placeholder="e.g. College of Science" />
-        <Button title="Add college" small onPress={addCollege} disabled={!newCollege.trim()} />
+        <Text style={[styles.title, { marginBottom: 12 }]}>Add a college</Text>
+        <Field label="College name" value={newCollege} onChangeText={setNewCollege} placeholder="e.g. College of Science" />
+        <Button title="Add college" icon="add" variant="secondary" onPress={addCollege} disabled={!newCollege.trim()} />
       </Card>
-      {colleges.data?.map((c) => (
-        <Card key={c.id}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.title, { flex: 1 }]}>{c.name}</Text>
-            <Button title="Delete" small variant="ghost" onPress={() => removeCollege(c)} />
-          </View>
-          {(programs.data || []).filter((p) => p.college_id === c.id).map((p) => (
-            <View key={p.id} style={[styles.rowBetween, { paddingVertical: 4 }]}>
-              <Text style={{ flex: 1, color: colors.text }}><Text style={{ fontWeight: '700' }}>{p.code}</Text>  {p.name}</Text>
-              <Text style={styles.hint}>{p.student_count} students</Text>
-              <Button title="x" small variant="ghost" onPress={() => removeProgram(p)} />
+      {colleges.data?.map((c) => {
+        const progs = (programs.data || []).filter((p) => p.college_id === c.id);
+        return (
+          <Card key={c.id}>
+            <View style={styles.rowBetween}>
+              <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="business" size={18} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>{c.name}</Text>
+                <Text style={[styles.sub, { marginTop: 1 }]}>{progs.length} program{progs.length === 1 ? '' : 's'}</Text>
+              </View>
+              <Pressable onPress={() => removeCollege(c)} hitSlop={8} accessibilityLabel={`Delete ${c.name}`}>
+                <Icon name="trash-outline" size={19} color={colors.subtle} />
+              </Pressable>
             </View>
-          ))}
-          {adding === c.id ? (
             <View style={{ marginTop: 10 }}>
-              <Field label="Program name" value={prog.name} onChangeText={(v) => setProg({ ...prog, name: v })} />
-              <Field label="Code (used in Excel uploads)" value={prog.code} onChangeText={(v) => setProg({ ...prog, code: v })} autoCapitalize="characters" />
-              <Button title="Save program" small onPress={() => addProgram(c.id)} disabled={!prog.name || !prog.code} />
+              {progs.map((p) => (
+                <View key={p.id} style={[styles.rowBetween, { paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }]}>
+                  <View style={{ backgroundColor: colors.primaryLight, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, minWidth: 44, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>{p.code}</Text>
+                  </View>
+                  <Text style={{ flex: 1, fontSize: 14.5 }}>{p.name}</Text>
+                  <Text style={styles.meta}>{p.student_count} students</Text>
+                  <Pressable onPress={() => removeProgram(p)} hitSlop={8} accessibilityLabel={`Delete ${p.name}`}>
+                    <Icon name="close-circle-outline" size={19} color={colors.subtle} />
+                  </Pressable>
+                </View>
+              ))}
             </View>
-          ) : (
-            <Button title="+ Add program" small variant="secondary" onPress={() => { setAdding(c.id); setProg({ name: '', code: '' }); }} />
-          )}
-        </Card>
-      ))}
+            {adding === c.id ? (
+              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <Field label="Program name" value={prog.name} onChangeText={(v) => setProg({ ...prog, name: v })} placeholder="e.g. Computer Science" />
+                <Field label="Program code" value={prog.code} onChangeText={(v) => setProg({ ...prog, code: v })} autoCapitalize="characters"
+                  placeholder="e.g. CS" hint="Used in the Program column of Excel uploads." />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button title="Cancel" variant="ghost" onPress={() => setAdding(null)} style={{ flex: 1 }} />
+                  <Button title="Save program" icon="checkmark" onPress={() => addProgram(c.id)} disabled={!prog.name || !prog.code} style={{ flex: 1 }} />
+                </View>
+              </View>
+            ) : (
+              <Button title="Add program" icon="add" small variant="secondary" style={{ alignSelf: 'flex-start', marginTop: 8 }}
+                onPress={() => { setAdding(c.id); setProg({ name: '', code: '' }); }} />
+            )}
+          </Card>
+        );
+      })}
     </Screen>
   );
 }
@@ -221,6 +292,10 @@ export function ChangePasswordScreen({ navigation, route }: any) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mismatch = !!again && next !== again;
+  const rules = [
+    { ok: next.length >= 8, text: 'At least 8 characters' },
+    { ok: /[A-Za-z]/.test(next) && /\d/.test(next), text: 'Letters and numbers' },
+  ];
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -234,61 +309,80 @@ export function ChangePasswordScreen({ navigation, route }: any) {
   return (
     <Screen>
       {forced ? (
-        <Card style={{ backgroundColor: colors.warnLight, borderColor: colors.warnLight }}>
-          <Text style={[styles.title, { color: colors.warn }]}>Choose your own password</Text>
-          <Text style={[styles.sub, { color: colors.warn }]}>
-            Your account has a temporary password. Set a new one to protect student records before you continue.
-          </Text>
-        </Card>
+        <Notice tone="warn" title="Choose your own password">
+          Your account has a temporary password. Set a new one to protect student records before you continue.
+        </Notice>
       ) : null}
       <ErrorText text={error} />
       <Field label={forced ? 'Temporary password' : 'Current password'} value={cur} onChangeText={setCur} secureTextEntry autoComplete="current-password" />
-      <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password"
-        hint="At least 8 characters, with letters and numbers. Do not reuse a password from another site." />
-      <Field label="New password again" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password"
-        hint={mismatch ? 'The two passwords do not match' : undefined} />
-      <Button title="Change password" onPress={save} loading={busy} disabled={!cur || next.length < 8 || next !== again} />
+      <Field label="New password" value={next} onChangeText={setNext} secureTextEntry autoComplete="new-password" />
+      <View style={{ gap: 6, marginTop: -6, marginBottom: 16 }}>
+        {rules.map((r) => (
+          <View key={r.text} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name={r.ok ? 'checkmark-circle' : 'ellipse-outline'} size={16} color={r.ok ? colors.ok : colors.subtle} />
+            <Text style={{ fontSize: 13, color: r.ok ? colors.ok : colors.muted }}>{r.text}</Text>
+          </View>
+        ))}
+        <Text style={styles.meta}>Do not reuse a password from another site.</Text>
+      </View>
+      <Field label="Confirm new password" value={again} onChangeText={setAgain} secureTextEntry autoComplete="new-password"
+        hint={mismatch ? 'The two passwords do not match.' : undefined} />
+      <Button title="Change password" icon="key-outline" onPress={save} loading={busy} disabled={!cur || next.length < 8 || next !== again} />
       {forced ? <Button title="Sign out" variant="ghost" onPress={signOut} /> : null}
     </Screen>
   );
 }
 
-const ACTION_LABEL: Record<string, string> = {
-  login: 'Signed in', login_failed: 'Wrong password', login_blocked: 'Blocked sign-in (locked)',
-  password_changed: 'Changed own password', password_reset: 'Reset a password', user_created: 'Created account',
-  user_deactivated: 'Deactivated account', user_reactivated: 'Reactivated account',
-  student_viewed: 'Opened student', student_created: 'Added student', student_updated: 'Edited student',
-  student_reassigned: 'Changed advisor', student_deleted: 'Deleted student', advisees_uploaded: 'Uploaded advisees',
-  concern_viewed: 'Opened concern', concern_raised: 'Raised concern', concerns_raised_bulk: 'Raised concerns (course)',
-  concern_updated: 'Updated concern', call_logged: 'Logged call', appointment_viewed: 'Opened appointment',
-  appointment_booked: 'Booked appointment', appointment_updated: 'Updated appointment',
-  course_roster_uploaded: 'Uploaded course list',
+const ACTION: Record<string, [string, IconName]> = {
+  login: ['Signed in', 'log-in-outline'], login_failed: ['Wrong password', 'warning-outline'], login_blocked: ['Sign-in blocked (locked)', 'lock-closed-outline'],
+  password_changed: ['Changed own password', 'key-outline'], password_reset: ['Reset a password', 'key-outline'],
+  user_created: ['Created an account', 'person-add-outline'], user_deactivated: ['Deactivated an account', 'person-remove-outline'],
+  user_reactivated: ['Reactivated an account', 'person-outline'], student_viewed: ['Opened a student record', 'eye-outline'],
+  student_created: ['Added a student', 'person-add-outline'], student_updated: ['Edited a student', 'create-outline'],
+  student_reassigned: ['Changed an advisor', 'swap-horizontal-outline'], student_deleted: ['Deleted a student', 'trash-outline'],
+  advisees_uploaded: ['Uploaded advisees', 'cloud-upload-outline'], concern_viewed: ['Opened a concern', 'eye-outline'],
+  concern_raised: ['Raised a concern', 'flag-outline'], concerns_raised_bulk: ['Raised concerns for a course', 'flag-outline'],
+  concern_updated: ['Updated a concern', 'create-outline'], call_logged: ['Logged a call', 'call-outline'],
+  appointment_viewed: ['Opened an appointment', 'eye-outline'], appointment_booked: ['Booked an appointment', 'calendar-outline'],
+  appointment_updated: ['Updated an appointment', 'calendar-outline'], course_roster_uploaded: ['Uploaded a course list', 'cloud-upload-outline'],
 };
 const WARN_ACTIONS = new Set(['login_failed', 'login_blocked', 'student_deleted', 'user_deactivated', 'password_reset']);
+const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', assistant: 'Assistant admin', faculty: 'Faculty' };
 
-/** Admin: who signed in, opened or changed student records. */
+/** Chairman: who signed in, opened or changed student records. */
 export function AuditScreen() {
   const [q, setQ] = useState('');
   const log = useLoad(() => api.get<AuditEntry[]>(`/audit?limit=200${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`), [q]);
   return (
     <Screen>
-      <Field label="Search" value={q} onChangeText={setQ} autoCapitalize="none" placeholder="Name, student ID, email or action" />
+      <SearchBar value={q} onChangeText={setQ} placeholder="Search name, student ID, email or action" />
       <ErrorText text={log.error} />
-      {log.data?.length === 0 ? <Empty text="No activity found." /> : null}
-      {log.data?.map((e) => (
-        <View key={e.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-          <View style={styles.rowBetween}>
-            <Text style={{ color: WARN_ACTIONS.has(e.action) ? colors.danger : colors.text, fontWeight: '600', flex: 1 }}>
-              {ACTION_LABEL[e.action] || e.action}
-            </Text>
-            <Text style={styles.hint}>{formatDateTime(e.at)}</Text>
-          </View>
-          <Text style={styles.sub}>
-            {e.user_name || 'Unknown user'}{e.role ? ` (${e.role})` : ''}{e.detail ? ` - ${e.detail}` : ''}
-          </Text>
-          {e.ip ? <Text style={styles.hint}>From {e.ip}</Text> : null}
-        </View>
-      ))}
+      {log.data?.length === 0 ? <Empty icon="document-text-outline" text="No activity found." /> : null}
+      {log.data?.length ? (
+        <Card style={{ padding: 0, overflow: 'hidden' }}>
+          {log.data.map((e, i) => {
+            const warn = WARN_ACTIONS.has(e.action);
+            const [label, icon] = ACTION[e.action] || [e.action, 'ellipse-outline'];
+            return (
+              <View key={e.id} style={{ flexDirection: 'row', gap: 12, padding: 14, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
+                <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: warn ? colors.dangerLight : colors.primaryLight, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name={icon} size={16} color={warn ? colors.danger : colors.primary} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={[styles.rowBetween, { alignItems: 'flex-start' }]}>
+                    <Text style={{ fontWeight: '600', fontSize: 14, color: warn ? colors.danger : colors.text, flex: 1 }}>{label}</Text>
+                    <Text style={styles.meta}>{formatDateTime(e.at)}</Text>
+                  </View>
+                  <Text style={[styles.sub, { marginTop: 2 }]} numberOfLines={2}>
+                    {e.user_name || 'Unknown user'}{e.role ? `  ·  ${ROLE_SHORT[e.role] || e.role}` : ''}{e.detail ? `  ·  ${e.detail}` : ''}
+                  </Text>
+                  {e.ip ? <Text style={styles.meta}>From {e.ip}</Text> : null}
+                </View>
+              </View>
+            );
+          })}
+        </Card>
+      ) : null}
     </Screen>
   );
 }

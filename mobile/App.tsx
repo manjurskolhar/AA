@@ -1,12 +1,14 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Platform } from 'react-native';
+import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { SourceSerif4_600SemiBold, SourceSerif4_700Bold } from '@expo-google-fonts/source-serif-4';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth';
-import { colors, Loading } from './src/ui';
+import { colors, font, Icon, IconName, Loading } from './src/ui';
 import LoginScreen from './src/screens/Login';
 import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
@@ -19,23 +21,42 @@ import { AuditScreen, ChangePasswordScreen, CollegesScreen, MoreScreen, UserForm
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const ICONS: Record<string, string> = { HomeTab: '⌂', StudentsTab: '☰', CoursesTab: '▤', CasesTab: '!', AppointmentsTab: '◷', MoreTab: '⋯' };
+// [inactive, active] icons per tab.
+const ICONS: Record<string, [IconName, IconName]> = {
+  HomeTab: ['home-outline', 'home'],
+  StudentsTab: ['people-outline', 'people'],
+  CoursesTab: ['book-outline', 'book'],
+  CasesTab: ['flag-outline', 'flag'],
+  AppointmentsTab: ['calendar-outline', 'calendar'],
+  MoreTab: ['settings-outline', 'settings'],
+};
+
+const headerOptions = {
+  headerStyle: { backgroundColor: colors.card },
+  headerTitleStyle: { fontFamily: font.semibold, fontSize: 17, color: colors.text },
+  headerTintColor: colors.primary,
+  headerShadowVisible: true,
+};
 
 function Tabs() {
   const { user } = useAuth();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
+        ...headerOptions,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 20, fontWeight: '700' }}>{ICONS[route.name]}</Text>,
+        tabBarInactiveTintColor: colors.subtle,
+        tabBarLabelStyle: { fontFamily: font.medium, fontSize: 11, lineHeight: 14 },
+        tabBarStyle: { borderTopColor: colors.border, backgroundColor: colors.card, ...(Platform.OS === 'web' ? { height: 64 } : {}) },
+        tabBarIcon: ({ color, focused }) => <Icon name={ICONS[route.name][focused ? 1 : 0]} size={22} color={color} />,
       })}
     >
-      <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home' }} />
-      <Tab.Screen name="StudentsTab" component={StudentsScreen} options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students' }} />
-      {user?.role === 'faculty' ? <Tab.Screen name="CoursesTab" component={CoursesScreen} options={{ title: 'My courses' }} /> : null}
+      <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home', headerShown: false }} />
+      <Tab.Screen name="StudentsTab" component={StudentsScreen}
+        options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students', tabBarLabel: user?.role === 'faculty' ? 'Advisees' : 'Students' }} />
+      {user?.role === 'faculty' ? <Tab.Screen name="CoursesTab" component={CoursesScreen} options={{ title: 'My courses', tabBarLabel: 'Courses' }} /> : null}
       <Tab.Screen name="CasesTab" component={CasesScreen} options={{ title: 'Concerns' }} />
-      <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments' }} />
+      <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments', tabBarLabel: 'Schedule' }} />
       {/* Faculty reach their profile from the Home header instead, to keep five tabs. */}
       {user?.role !== 'faculty' ? <Tab.Screen name="MoreTab" component={MoreScreen} options={{ title: 'Manage' }} /> : null}
     </Tab.Navigator>
@@ -46,9 +67,9 @@ function Root() {
   const { user, loading } = useAuth();
   if (loading) return <Loading />;
   return (
-    <Stack.Navigator screenOptions={{ headerTintColor: colors.primary, headerBackTitle: 'Back' }}>
+    <Stack.Navigator screenOptions={{ ...headerOptions, headerBackTitle: 'Back', contentStyle: { backgroundColor: colors.bg } }}>
       {!user ? (
-        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false, title: 'Sign in' }} />
       ) : user.must_change_password ? (
         <Stack.Screen name="ForcePassword" component={ChangePasswordScreen} initialParams={{ forced: true }}
           options={{ title: 'Set your password', headerBackVisible: false }} />
@@ -86,10 +107,14 @@ function Root() {
 const theme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.primary } };
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, SourceSerif4_600SemiBold, SourceSerif4_700Bold,
+  });
+  if (!fontsLoaded) return <Loading />;
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NavigationContainer theme={theme}>
+        <NavigationContainer theme={theme} documentTitle={{ formatter: (o, r) => `${o?.title ?? r?.name ?? 'Home'} | Academic Counselling` }}>
           <Root />
         </NavigationContainer>
       </AuthProvider>

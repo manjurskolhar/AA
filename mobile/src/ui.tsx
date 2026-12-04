@@ -1,25 +1,65 @@
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle,
+  ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, TextInputProps, TextProps,
+  TextStyle, View, ViewStyle,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
+// ---------- Design tokens ----------
 export const colors = {
-  primary: '#1F4E79',
-  primaryLight: '#E8F0F8',
-  bg: '#F4F6F9',
+  primary: '#14325C', // university navy
+  primaryDark: '#0C2244',
+  primaryLight: '#EAF0F8',
+  accent: '#B08A3E', // academic gold, used sparingly
+  accentLight: '#F7F0E1',
+  bg: '#F4F5F7',
   card: '#FFFFFF',
-  text: '#1B2430',
-  muted: '#64707D',
-  border: '#DDE3EA',
-  danger: '#B3261E',
-  dangerLight: '#FCE8E6',
-  warn: '#8A5A00',
-  warnLight: '#FFF4DB',
-  ok: '#1E6B3A',
-  okLight: '#E5F4EA',
+  text: '#17212E',
+  muted: '#5D6976',
+  subtle: '#8B95A1',
+  border: '#E2E6EB',
+  borderStrong: '#C9D0D8',
+  danger: '#B42318',
+  dangerLight: '#FDEDEB',
+  warn: '#8F5F00',
+  warnLight: '#FFF5DA',
+  ok: '#1B7444',
+  okLight: '#E5F3EB',
+  info: '#1D5DAA',
+  infoLight: '#E9F1FC',
 };
 
+export const font = {
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  serif: 'SourceSerif4_600SemiBold',
+  serifBold: 'SourceSerif4_700Bold',
+};
+
+const WEIGHT_FAMILY: Record<string, string> = {
+  normal: font.regular, '100': font.regular, '200': font.regular, '300': font.regular, '400': font.regular,
+  '500': font.medium, '600': font.semibold, bold: font.bold, '700': font.bold, '800': font.bold, '900': font.bold,
+};
+
+/**
+ * Text in the app's typeface. Custom fonts carry their weight in the family name, so a fontWeight
+ * in the style selects the matching Inter file instead of letting the platform fake bold.
+ */
+export function Text({ style, ...props }: TextProps) {
+  const flat = (StyleSheet.flatten(style) || {}) as TextStyle;
+  const family = flat.fontFamily || WEIGHT_FAMILY[String(flat.fontWeight ?? 'normal')] || font.regular;
+  return <RNText {...props} style={[styles.text, style, { fontFamily: family, fontWeight: 'normal' }]} />;
+}
+
+export type IconName = React.ComponentProps<typeof Ionicons>['name'];
+export function Icon({ name, size = 20, color = colors.muted, style }: { name: IconName; size?: number; color?: string; style?: TextStyle }) {
+  return <Ionicons name={name} size={size} color={color} style={style} />;
+}
+
+// ---------- Data loading and dialogs ----------
 /** Load data when the screen is focused; returns state plus a reload function. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -56,6 +96,7 @@ export function confirm(title: string, message: string, okLabel = 'OK'): Promise
   );
 }
 
+// ---------- Layout ----------
 export function Screen({ children, scroll = true, style }: { children: React.ReactNode; scroll?: boolean; style?: ViewStyle }) {
   if (!scroll) return <View style={[styles.screen, style]}>{children}</View>;
   return (
@@ -65,10 +106,10 @@ export function Screen({ children, scroll = true, style }: { children: React.Rea
   );
 }
 
-export function Card({ children, style, onPress }: { children: React.ReactNode; style?: ViewStyle; onPress?: () => void }) {
+export function Card({ children, style, onPress }: { children: React.ReactNode; style?: ViewStyle | ViewStyle[]; onPress?: () => void }) {
   if (onPress) {
     return (
-      <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && { opacity: 0.7 }, style]}>
+      <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && styles.pressed, style]}>
         {children}
       </Pressable>
     );
@@ -76,33 +117,72 @@ export function Card({ children, style, onPress }: { children: React.ReactNode; 
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
+// ---------- Controls ----------
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
+const BUTTON: Record<Variant, { bg: string; fg: string; border: string }> = {
+  primary: { bg: colors.primary, fg: '#FFFFFF', border: colors.primary },
+  secondary: { bg: colors.card, fg: colors.primary, border: colors.borderStrong },
+  danger: { bg: colors.card, fg: colors.danger, border: '#F1C3BE' },
+  ghost: { bg: 'transparent', fg: colors.primary, border: 'transparent' },
+};
 export function Button({
-  title, onPress, variant = 'primary', disabled, loading, style, small,
-}: { title: string; onPress: () => void; variant?: Variant; disabled?: boolean; loading?: boolean; style?: ViewStyle; small?: boolean }) {
-  const bg = { primary: colors.primary, secondary: colors.primaryLight, danger: colors.dangerLight, ghost: 'transparent' }[variant];
-  const fg = { primary: '#fff', secondary: colors.primary, danger: colors.danger, ghost: colors.primary }[variant];
+  title, onPress, variant = 'primary', disabled, loading, style, small, icon,
+}: {
+  title: string; onPress: () => void; variant?: Variant; disabled?: boolean; loading?: boolean;
+  style?: ViewStyle; small?: boolean; icon?: IconName;
+}) {
+  const v = BUTTON[variant];
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [
-        styles.button, small && styles.buttonSmall, { backgroundColor: bg },
-        (disabled || loading) && { opacity: 0.5 }, pressed && { opacity: 0.75 }, style,
+        styles.button, small && styles.buttonSmall, { backgroundColor: v.bg, borderColor: v.border },
+        (disabled || loading) && { opacity: 0.45 }, pressed && styles.pressed, style,
       ]}
     >
-      {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, small && { fontSize: 14 }, { color: fg }]}>{title}</Text>}
+      {loading ? <ActivityIndicator color={v.fg} /> : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {icon ? <Icon name={icon} size={small ? 16 : 18} color={v.fg} /> : null}
+          <Text style={[styles.buttonText, small && { fontSize: 14 }, { color: v.fg }]}>{title}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }
 
 export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={{ marginBottom: 14 }}>
+    <View style={{ marginBottom: 16 }}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput placeholderTextColor="#9AA4AF" {...props} style={[styles.input, props.multiline && { minHeight: 90, textAlignVertical: 'top' }, props.style]} />
+      <TextInput
+        placeholderTextColor={colors.subtle}
+        {...props}
+        onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
+        onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
+        style={[styles.input, focused && styles.inputFocused, props.multiline && { minHeight: 96, textAlignVertical: 'top' }, props.style]}
+      />
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+export function SearchBar({ style, ...props }: TextInputProps) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.search, focused && styles.inputFocused, style as ViewStyle]}>
+      <Icon name="search" size={18} color={colors.subtle} />
+      <TextInput
+        placeholderTextColor={colors.subtle}
+        autoCapitalize="none"
+        clearButtonMode="while-editing"
+        {...props}
+        onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
+        onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
+        style={styles.searchInput}
+      />
     </View>
   );
 }
@@ -112,13 +192,15 @@ export function Choice<T extends string | number>({
   label, options, value, onChange,
 }: { label?: string; options: { value: T; label: string }[]; value: T | null | undefined; onChange: (v: T) => void }) {
   return (
-    <View style={{ marginBottom: 14 }}>
+    <View style={{ marginBottom: 16 }}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <View style={styles.chips}>
         {options.map((o) => {
           const active = o.value === value;
           return (
-            <Pressable key={String(o.value)} onPress={() => onChange(o.value)} style={[styles.chip, active && styles.chipActive]}>
+            <Pressable key={String(o.value)} onPress={() => onChange(o.value)} accessibilityState={{ selected: active }}
+              style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}>
+              {active ? <Icon name="checkmark" size={15} color="#fff" /> : null}
               <Text style={[styles.chipText, active && styles.chipTextActive]}>{o.label}</Text>
             </Pressable>
           );
@@ -129,22 +211,43 @@ export function Choice<T extends string | number>({
   );
 }
 
-const BADGE: Record<string, [string, string]> = {
-  open: [colors.dangerLight, colors.danger],
-  high: [colors.dangerLight, colors.danger],
-  scheduled: [colors.warnLight, colors.warn],
-  normal: [colors.primaryLight, colors.primary],
-  resolved: [colors.okLight, colors.ok],
-  completed: [colors.okLight, colors.ok],
-  low: [colors.okLight, colors.ok],
-  cancelled: ['#EEE', colors.muted],
-  no_show: [colors.dangerLight, colors.danger],
+/** Two to four mutually exclusive views of one list. */
+export function Segmented<T extends string>({ options, value, onChange }: {
+  options: { value: T; label: string }[]; value: T; onChange: (v: T) => void;
+}) {
+  return (
+    <View style={styles.segmented}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable key={o.value} onPress={() => onChange(o.value)} style={[styles.segment, active && styles.segmentActive]}
+            accessibilityState={{ selected: active }}>
+            <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------- Display ----------
+const BADGE: Record<string, { bg: string; fg: string; label?: string }> = {
+  open: { bg: colors.dangerLight, fg: colors.danger, label: 'To call' },
+  high: { bg: colors.dangerLight, fg: colors.danger, label: 'High priority' },
+  scheduled: { bg: colors.warnLight, fg: colors.warn, label: 'Booked' },
+  normal: { bg: colors.primaryLight, fg: colors.primary, label: 'Normal' },
+  resolved: { bg: colors.okLight, fg: colors.ok, label: 'Solved' },
+  completed: { bg: colors.okLight, fg: colors.ok, label: 'Completed' },
+  low: { bg: '#EEF0F3', fg: colors.muted, label: 'Low priority' },
+  cancelled: { bg: '#EEF0F3', fg: colors.muted, label: 'Cancelled' },
+  no_show: { bg: colors.dangerLight, fg: colors.danger, label: 'No-show' },
 };
 export function Badge({ value, label }: { value: string; label?: string }) {
-  const [bg, fg] = BADGE[value] || [colors.primaryLight, colors.primary];
+  const b = BADGE[value] || { bg: colors.primaryLight, fg: colors.primary };
   return (
-    <View style={[styles.badge, { backgroundColor: bg }]}>
-      <Text style={[styles.badgeText, { color: fg }]}>{label || humanize(value)}</Text>
+    <View style={[styles.badge, { backgroundColor: b.bg }]}>
+      <View style={[styles.badgeDot, { backgroundColor: b.fg }]} />
+      <Text style={[styles.badgeText, { color: b.fg }]}>{label || b.label || humanize(value)}</Text>
     </View>
   );
 }
@@ -158,16 +261,55 @@ export function SectionTitle({ children, right }: { children: React.ReactNode; r
   );
 }
 
-export function Empty({ text }: { text: string }) {
-  return <Text style={styles.empty}>{text}</Text>;
+/** "See all" style link for section headers. */
+export function LinkText({ title, onPress }: { title: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+      <Text style={styles.link}>{title}</Text>
+      <Icon name="chevron-forward" size={14} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+export function Empty({ text, icon = 'file-tray-outline' }: { text: string; icon?: IconName }) {
+  return (
+    <View style={styles.emptyBox}>
+      <View style={styles.emptyIcon}><Icon name={icon} size={24} color={colors.subtle} /></View>
+      <Text style={styles.empty}>{text}</Text>
+    </View>
+  );
 }
 
 export function ErrorText({ text }: { text?: string | null }) {
-  return text ? <Text style={styles.error}>{text}</Text> : null;
+  if (!text) return null;
+  return (
+    <View style={styles.error}>
+      <Icon name="alert-circle" size={18} color={colors.danger} />
+      <Text style={styles.errorText}>{text}</Text>
+    </View>
+  );
+}
+
+/** Highlighted note: info (blue), warn (amber) or ok (green). */
+export function Notice({ tone = 'info', title, children }: { tone?: 'info' | 'warn' | 'ok'; title?: string; children?: React.ReactNode }) {
+  const t = {
+    info: [colors.infoLight, colors.info, 'information-circle'],
+    warn: [colors.warnLight, colors.warn, 'warning'],
+    ok: [colors.okLight, colors.ok, 'checkmark-circle'],
+  }[tone] as [string, string, IconName];
+  return (
+    <View style={[styles.notice, { backgroundColor: t[0] }]}>
+      <Icon name={t[2]} size={20} color={t[1]} />
+      <View style={{ flex: 1 }}>
+        {title ? <Text style={[styles.noticeTitle, { color: t[1] }]}>{title}</Text> : null}
+        {typeof children === 'string' ? <Text style={[styles.noticeText, { color: t[1] }]}>{children}</Text> : children}
+      </View>
+    </View>
+  );
 }
 
 export function Loading() {
-  return <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} size="large" />;
+  return <ActivityIndicator style={{ marginTop: 48 }} color={colors.primary} size="large" />;
 }
 
 export function Row({ label, value }: { label: string; value?: string | null }) {
@@ -177,6 +319,37 @@ export function Row({ label, value }: { label: string; value?: string | null }) 
       <Text style={styles.kvLabel}>{label}</Text>
       <Text style={styles.kvValue}>{value}</Text>
     </View>
+  );
+}
+
+const initials = (name: string) =>
+  name.replace(/^(Dr|Prof|Mr|Mrs|Ms)\.?\s+/i, '').split(/[\s,]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
+
+export function Avatar({ name, size = 40, tone = 'primary' }: { name: string; size?: number; tone?: 'primary' | 'accent' | 'muted' }) {
+  const [bg, fg] = { primary: [colors.primaryLight, colors.primary], accent: [colors.accentLight, colors.accent], muted: ['#EEF0F3', colors.muted] }[tone];
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: fg, fontWeight: '600', fontSize: size * 0.38 }}>{initials(name) || '?'}</Text>
+    </View>
+  );
+}
+
+/** Standard list row: optional avatar/icon, title, subtitle, a status on the right and a chevron when tappable. */
+export function ListItem({ title, subtitle, meta, left, right, onPress, style }: {
+  title: string; subtitle?: string | null; meta?: string | null; left?: React.ReactNode; right?: React.ReactNode;
+  onPress?: () => void; style?: ViewStyle;
+}) {
+  return (
+    <Card onPress={onPress} style={[styles.listItem, style || {}]}>
+      {left}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.title} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={styles.sub} numberOfLines={2}>{subtitle}</Text> : null}
+        {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
+      </View>
+      {right}
+      {onPress ? <Icon name="chevron-forward" size={18} color={colors.borderStrong} /> : null}
+    </Card>
   );
 }
 
@@ -193,38 +366,116 @@ export function formatDate(iso?: string | null) {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const shadow = Platform.select<ViewStyle>({
+  web: { boxShadow: '0 1px 2px rgba(16, 24, 40, 0.05)' } as ViewStyle,
+  default: { shadowColor: '#101828', shadowOpacity: 0.05, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+});
+
 export const styles = StyleSheet.create({
+  text: { color: colors.text, fontSize: 15 },
   screenBg: { flex: 1, backgroundColor: colors.bg },
   screen: { flex: 1, backgroundColor: colors.bg },
-  screenContent: { padding: 16, paddingBottom: 40 },
+  screenContent: { padding: 16, paddingBottom: 48, maxWidth: 760, width: '100%', alignSelf: 'center' },
   card: {
-    backgroundColor: colors.card, borderRadius: 12, padding: 14, marginBottom: 10,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+    backgroundColor: colors.card, borderRadius: 14, padding: 16, marginBottom: 10,
+    borderWidth: 1, borderColor: colors.border, ...shadow,
   },
-  button: { borderRadius: 10, paddingVertical: 13, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', marginVertical: 4 },
-  buttonSmall: { paddingVertical: 8, paddingHorizontal: 12 },
-  buttonText: { fontSize: 16, fontWeight: '600' },
-  label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginBottom: 6 },
-  hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.995 }] },
+  listItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14 },
+  button: {
+    borderRadius: 10, minHeight: 48, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center',
+    marginVertical: 4, borderWidth: 1,
+  },
+  buttonSmall: { minHeight: 36, paddingHorizontal: 12, borderRadius: 8 },
+  buttonText: { fontSize: 15, fontWeight: '600' },
+  label: { fontSize: 13, fontWeight: '500', color: colors.text, marginBottom: 6 },
+  hint: { fontSize: 12.5, color: colors.muted, marginTop: 6, lineHeight: 18 },
   input: {
-    backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border, borderRadius: 10,
-    paddingHorizontal: 12, paddingVertical: 11, fontSize: 16, color: colors.text,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 10,
+    paddingHorizontal: 14, minHeight: 48, paddingVertical: 12, fontSize: 15, color: colors.text, fontFamily: font.regular,
   },
+  inputFocused: { borderColor: colors.primary, ...Platform.select({ web: { boxShadow: `0 0 0 3px ${colors.primaryLight}` } as ViewStyle, default: {} }) },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderWidth: 1,
+    borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, minHeight: 46, marginBottom: 12,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: colors.text, fontFamily: font.regular, paddingVertical: 10, ...Platform.select({ web: { outlineStyle: 'none' } as unknown as TextStyle, default: {} }) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: '#fff' },
+  chip: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 999,
+    paddingVertical: 7, paddingHorizontal: 14, backgroundColor: colors.card,
+  },
   chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { color: colors.text, fontSize: 14 },
-  chipTextActive: { color: '#fff', fontWeight: '600' },
-  badge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
-  badgeText: { fontSize: 12, fontWeight: '700' },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 18, marginBottom: 8 },
-  section: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5 },
-  empty: { color: colors.muted, textAlign: 'center', marginVertical: 24, fontSize: 15 },
-  error: { color: colors.danger, backgroundColor: colors.dangerLight, padding: 10, borderRadius: 8, marginBottom: 12 },
-  title: { fontSize: 17, fontWeight: '600', color: colors.text },
-  sub: { fontSize: 14, color: colors.muted, marginTop: 2 },
+  chipText: { color: colors.text, fontSize: 14, fontWeight: '500' },
+  chipTextActive: { color: '#fff' },
+  segmented: { flexDirection: 'row', backgroundColor: '#E8EBEF', borderRadius: 10, padding: 3, marginBottom: 12 },
+  segment: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  segmentActive: { backgroundColor: colors.card, ...shadow },
+  segmentText: { fontSize: 14, fontWeight: '500', color: colors.muted },
+  segmentTextActive: { color: colors.text, fontWeight: '600' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, alignSelf: 'flex-start' },
+  badgeDot: { width: 6, height: 6, borderRadius: 3 },
+  badgeText: { fontSize: 12, fontWeight: '600' },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 10 },
+  section: { fontSize: 16, fontWeight: '600', color: colors.text, flexShrink: 1 },
+  link: { color: colors.primary, fontSize: 14, fontWeight: '600' },
+  emptyBox: { alignItems: 'center', paddingVertical: 28, gap: 10 },
+  emptyIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#EBEEF2', alignItems: 'center', justifyContent: 'center' },
+  empty: { color: colors.muted, textAlign: 'center', fontSize: 14, maxWidth: 300, lineHeight: 20 },
+  error: {
+    flexDirection: 'row', gap: 8, alignItems: 'flex-start', backgroundColor: colors.dangerLight, padding: 12, borderRadius: 10, marginBottom: 14,
+  },
+  errorText: { color: colors.danger, flex: 1, fontSize: 14, lineHeight: 20 },
+  notice: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: 12, marginBottom: 14, alignItems: 'flex-start' },
+  noticeTitle: { fontSize: 15, fontWeight: '600', marginBottom: 2 },
+  noticeText: { fontSize: 14, lineHeight: 20 },
+  title: { fontSize: 15.5, fontWeight: '600', color: colors.text },
+  sub: { fontSize: 13.5, color: colors.muted, marginTop: 3, lineHeight: 19 },
+  meta: { fontSize: 12.5, color: colors.subtle, marginTop: 4 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  kv: { flexDirection: 'row', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  kvLabel: { width: 110, color: colors.muted, fontSize: 14 },
-  kvValue: { flex: 1, color: colors.text, fontSize: 14 },
+  kv: { flexDirection: 'row', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  kvLabel: { width: 100, color: colors.muted, fontSize: 14 },
+  kvValue: {
+    flex: 1, minWidth: 0, color: colors.text, fontSize: 14, fontWeight: '500',
+    ...Platform.select({ web: { wordBreak: 'break-word' } as unknown as TextStyle, default: {} }),
+  },
+  h1: { fontSize: 22, color: colors.text, fontFamily: font.serif },
 });
+
+/** Icon button for a screen header. */
+export function HeaderIcon({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityLabel={label} hitSlop={8}
+      style={({ pressed }) => [{ paddingHorizontal: 10, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }, pressed && { opacity: 0.6 }]}>
+      <Icon name={icon} size={22} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+/** Numbered step heading for multi-step forms such as uploads. */
+export function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 12, marginBottom: 18 }}>
+      <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>
+        <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>{n}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.title}>{title}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** Profile-style header for a person or student record. */
+export function ProfileHeader({ name, lines }: { name: string; lines: (string | null | undefined)[] }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+      <Avatar name={name} size={56} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 21, fontFamily: font.serif, color: colors.text }}>{name}</Text>
+        {lines.filter(Boolean).map((l, i) => <Text key={i} style={[styles.sub, { marginTop: i ? 1 : 3 }]}>{l}</Text>)}
+      </View>
+    </View>
+  );
+}

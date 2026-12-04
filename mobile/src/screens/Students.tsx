@@ -1,12 +1,12 @@
 import React, { useLayoutEffect, useState } from 'react';
-import { FlatList, Linking, Platform, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
+import { FlatList, Linking, Platform, Pressable, RefreshControl, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { api, BASE_URL, Program, qs, Student, StudentDetail, UploadSummary, User } from '../api';
 import { useAuth } from '../auth';
-import { ContactButtons } from '../components';
+import { AppointmentRow, ContactButtons, FilePickBox, UploadSummaryCard } from '../components';
 import {
-  Badge, Button, Card, Choice, Empty, ErrorText, Field, Loading, Row, Screen, SectionTitle, colors, confirm, formatDate,
-  formatDateTime, humanize, notify, styles, useLoad,
+  Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Notice, ProfileHeader, Row, Screen,
+  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad,
 } from '../ui';
 
 // ---------- List ----------
@@ -17,56 +17,53 @@ export function StudentsScreen({ navigation }: any) {
   const list = useLoad(() => api.get<Student[]>(`/students${qs({ q, needs_help: needsHelp ? 1 : undefined })}`), [q, needsHelp]);
 
   useLayoutEffect(() => {
-    if (user?.role === 'admin' || user?.role === 'faculty' || user?.role === 'assistant') {
-      navigation.setOptions({
-        headerRight: () => (
-          <Pressable onPress={() => navigation.navigate('UploadStudents')} style={{ paddingHorizontal: 12 }}>
-            <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 16 }}>Upload</Text>
-          </Pressable>
-        ),
-      });
-    }
+    navigation.setOptions({
+      headerRight: () => (
+        <View style={{ flexDirection: 'row' }}>
+          <HeaderIcon icon="cloud-upload-outline" label="Upload from Excel" onPress={() => navigation.navigate('UploadStudents')} />
+          <HeaderIcon icon="person-add-outline" label="Add student" onPress={() => navigation.navigate('AddStudent')} />
+        </View>
+      ),
+    });
   }, [navigation, user]);
 
   return (
     <View style={styles.screen}>
-      <View style={{ padding: 12, paddingBottom: 4, gap: 8 }}>
-        <TextInput
-          value={q} onChangeText={setQ} placeholder="Search by name, ID or email" placeholderTextColor="#9AA4AF"
-          style={styles.input} autoCapitalize="none" clearButtonMode="while-editing"
+      <View style={{ padding: 16, paddingBottom: 4, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+        <SearchBar value={q} onChangeText={setQ} placeholder="Search by name, student ID or email" />
+        <Segmented
+          options={[{ value: 'all', label: 'All' }, { value: 'help', label: 'Needs counselling' }]}
+          value={needsHelp ? 'help' : 'all'} onChange={(v) => setNeedsHelp(v === 'help')}
         />
-        <View style={styles.rowBetween}>
-          <Choice
-            options={[{ value: 'all', label: 'All students' }, { value: 'help', label: 'Needs counselling' }]}
-            value={needsHelp ? 'help' : 'all'} onChange={(v) => setNeedsHelp(v === 'help')}
-          />
-          <Button title="+ Add" small variant="secondary" onPress={() => navigation.navigate('AddStudent')} style={{ marginTop: -14 }} />
-        </View>
+        <ErrorText text={list.error} />
+        {list.data?.length ? (
+          <Text style={[styles.meta, { marginTop: 0, marginBottom: 6 }]}>{list.data.length} student{list.data.length === 1 ? '' : 's'}</Text>
+        ) : null}
       </View>
-      <ErrorText text={list.error} />
       <FlatList
         data={list.data || []}
         keyExtractor={(s) => String(s.id)}
-        contentContainerStyle={{ padding: 12, paddingTop: 0 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 0, maxWidth: 760, width: '100%', alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={list.loading} onRefresh={list.reload} />}
         ListEmptyComponent={list.loading ? undefined : (
           <View>
-            <Empty text={q ? 'No students match your search.' : user?.role === 'faculty' ? 'You have no advisees yet.' : 'No students yet.'} />
-            {!q && user?.role === 'faculty' ? (
-              <Button title="Upload your advisees (Excel)" onPress={() => navigation.navigate('UploadStudents')} />
+            <Empty icon={q ? 'search-outline' : 'people-outline'}
+              text={q ? 'No students match your search.' : needsHelp ? 'No students currently need counselling.'
+                : user?.role === 'faculty' ? 'You have no advisees yet. Upload your list from Excel to get started.' : 'No students yet.'} />
+            {!q && !needsHelp && user?.role === 'faculty' ? (
+              <Button title="Upload advisees from Excel" icon="cloud-upload-outline" onPress={() => navigation.navigate('UploadStudents')} />
             ) : null}
           </View>
         )}
         renderItem={({ item: s }) => (
-          <Card onPress={() => navigation.navigate('StudentDetail', { id: s.id })}>
-            <View style={styles.rowBetween}>
-              <Text style={[styles.title, { flex: 1 }]} numberOfLines={1}>{s.name}</Text>
-              {s.open_cases ? <Badge value="open" label={`${s.open_cases} open`} /> : null}
-            </View>
-            <Text style={styles.sub}>
-              {s.student_no} - {s.program_code}{user?.role !== 'faculty' && s.faculty_name ? ` - Advisor: ${s.faculty_name}` : ''}
-            </Text>
-          </Card>
+          <ListItem
+            onPress={() => navigation.navigate('StudentDetail', { id: s.id })}
+            left={<Avatar name={s.name} />}
+            title={s.name}
+            subtitle={`${s.student_no}  ·  ${s.program_code}`}
+            meta={user?.role !== 'faculty' ? (s.faculty_name ? `Advisor: ${s.faculty_name}` : 'No advisor assigned') : undefined}
+            right={s.open_cases ? <Badge value="open" label={`${s.open_cases} open`} /> : undefined}
+          />
         )}
       />
     </View>
@@ -103,43 +100,36 @@ export function StudentDetailScreen({ route, navigation }: any) {
   return (
     <Screen>
       <Card>
-        <Text style={{ fontSize: 20, fontWeight: '700', color: colors.text }}>{s.name}</Text>
-        <Text style={styles.sub}>{s.student_no}</Text>
-        <View style={{ marginTop: 10 }}>
-          <Row label="Program" value={`${s.program_name} (${s.program_code})`} />
+        <ProfileHeader name={s.name} lines={[`Student ID ${s.student_no}`, `${s.program_name} (${s.program_code})`]} />
+        <ContactButtons phone={s.phone} email={s.email} />
+        <View style={{ marginTop: 14 }}>
           <Row label="College" value={s.college_name} />
           <Row label="Level" value={s.level} />
           <Row label="Phone" value={s.phone} />
           <Row label="Email" value={s.email} />
-          <Row label="Advisor" value={s.faculty_name} />
+          <Row label="Advisor" value={s.faculty_name || 'Not assigned'} />
         </View>
-        <ContactButtons phone={s.phone} email={s.email} />
       </Card>
 
-      <Button title="Raise a concern" onPress={() => navigation.navigate('RaiseCase', { studentId: s.id, studentName: s.name })} />
+      <Button title="Raise a concern" icon="flag-outline" onPress={() => navigation.navigate('RaiseCase', { studentId: s.id, studentName: s.name })} />
 
       <SectionTitle>Concerns</SectionTitle>
-      {s.cases.length === 0 ? <Empty text="No concerns raised." /> : null}
+      {s.cases.length === 0 ? <Card><Empty icon="checkmark-circle-outline" text="No concerns have been raised about this student." /></Card> : null}
       {s.cases.map((k) => (
         <Card key={k.id} onPress={() => navigation.navigate('CaseDetail', { id: k.id })}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.title, { flex: 1, fontSize: 15 }]}>{k.course || 'General concern'}</Text>
+          <View style={[styles.rowBetween, { alignItems: 'flex-start' }]}>
+            <Text style={[styles.title, { flex: 1 }]}>{k.course || 'General concern'}</Text>
             <Badge value={k.status} />
           </View>
-          <Text style={styles.sub} numberOfLines={2}>{k.marks ? `Marks ${k.marks} - ` : ''}{k.reason}</Text>
-          <Text style={styles.hint}>Raised {formatDate(k.created_at)}{k.raised_by_name ? ` by ${k.raised_by_name}` : ''}</Text>
+          <Text style={styles.sub} numberOfLines={2}>{k.marks ? `Marks ${k.marks}  ·  ` : ''}{k.reason}</Text>
+          <Text style={styles.meta}>Raised {formatDate(k.created_at)}{k.raised_by_name ? ` by ${k.raised_by_name}` : ''}</Text>
         </Card>
       ))}
 
       {s.appointments.length ? <SectionTitle>Appointments</SectionTitle> : null}
       {s.appointments.map((a) => (
-        <Card key={a.id} onPress={() => navigation.navigate('AppointmentDetail', { id: a.id })}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.title, { fontSize: 15 }]}>{formatDateTime(a.scheduled_at)}</Text>
-            <Badge value={a.status} />
-          </View>
-          <Text style={styles.sub}>{humanize(a.mode)}{a.location ? ` - ${a.location}` : ''}</Text>
-        </Card>
+        <AppointmentRow key={a.id} a={a} title={`${humanize(a.mode)} session`} showStatus
+          onPress={() => navigation.navigate('AppointmentDetail', { id: a.id })} />
       ))}
 
       {user?.role !== 'faculty' && faculty.data?.length ? (
@@ -151,7 +141,7 @@ export function StudentDetailScreen({ route, navigation }: any) {
           />
         </>
       ) : null}
-      {user?.role !== 'assistant' ? <Button title="Remove student" variant="danger" onPress={remove} style={{ marginTop: 20 }} /> : null}
+      {user?.role !== 'assistant' ? <Button title="Remove student" icon="trash-outline" variant="danger" onPress={remove} style={{ marginTop: 24 }} /> : null}
     </Screen>
   );
 }
@@ -191,7 +181,7 @@ export function AddStudentScreen({ navigation }: any) {
 
   const programOptions = (programs.data || [])
     .filter((p) => user?.role !== 'assistant' || p.id === user.program_id)
-    .map((p) => ({ value: p.id, label: user?.role === 'admin' ? `${p.code} - ${p.college_name}` : `${p.code} - ${p.name}` }));
+    .map((p) => ({ value: p.id, label: user?.role === 'admin' ? `${p.code}  ·  ${p.college_name}` : `${p.code}  ·  ${p.name}` }));
 
   return (
     <Screen>
@@ -203,7 +193,7 @@ export function AddStudentScreen({ navigation }: any) {
       <Field label="Mobile" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
       <Field label="Email" value={f.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" />
       <Field label="Level / year" value={f.level} onChangeText={set('level')} />
-      <Button title="Save student" onPress={save} loading={busy} disabled={!f.student_no || !f.name || !programId} />
+      <Button title="Save student" icon="checkmark" onPress={save} loading={busy} disabled={!f.student_no || !f.name || !programId} />
     </Screen>
   );
 }
@@ -263,43 +253,49 @@ export function UploadStudentsScreen({ navigation }: any) {
   return (
     <Screen>
       <Card>
-        <Text style={styles.title}>Upload your advisees</Text>
-        <Text style={[styles.sub, { marginTop: 6 }]}>
-          Use an Excel (.xlsx) or CSV file with columns: Student ID, Name, Program (code or name), and optionally Email, Phone, Level.
-          These are the students you advise and counsel. Students already in your list are updated, not duplicated.
-        </Text>
-        <Button title="Download the Excel template" variant="ghost" onPress={() => Linking.openURL(templateUrl)} />
+        <Step n={1} title="Prepare the Excel file">
+          <Text style={styles.sub}>
+            Columns: Student ID, Name and Program (code or name). Email, Phone and Level are optional.
+            Students already on your list are updated, never duplicated.
+          </Text>
+          <Button title="Download template" icon="download-outline" variant="secondary" small style={{ alignSelf: 'flex-start', marginTop: 10 }}
+            onPress={() => Linking.openURL(templateUrl)} />
+        </Step>
+
+        {needsFaculty ? (
+          <Step n={2} title="Choose the advisor">
+            <View style={{ marginTop: 8 }}><FacultyChooser value={facultyId} onChange={setFacultyId} /></View>
+          </Step>
+        ) : null}
+
+        <Step n={needsFaculty ? 3 : 2} title="Select the file">
+          <FilePickBox fileName={file?.name} onPress={pick} />
+        </Step>
+
+        <Step n={needsFaculty ? 4 : 3} title="Check, then import">
+          <Text style={styles.sub}>Checking shows what will change before anything is saved.</Text>
+          {file && !result ? (
+            <Button title="Check file" icon="search-outline" variant="secondary" onPress={() => send(true)} loading={busy && !preview}
+              disabled={needsFaculty && !facultyId} style={{ marginTop: 10 }} />
+          ) : null}
+        </Step>
       </Card>
 
-      {needsFaculty ? <FacultyChooser value={facultyId} onChange={setFacultyId} /> : null}
-
-      <Button title={file ? `Selected: ${file.name}` : 'Choose Excel file'} variant={file ? 'secondary' : 'primary'} onPress={pick} />
       <ErrorText text={error} />
 
-      {file && !result ? (
-        <Button title="Check file" variant="secondary" onPress={() => send(true)} loading={busy && !preview}
-          disabled={needsFaculty && !facultyId} />
-      ) : null}
-
       {shown ? (
-        <Card style={{ marginTop: 10 }}>
-          <Text style={styles.title}>{result ? 'Import finished' : 'Check result'}</Text>
-          <Text style={[styles.sub, { marginTop: 6 }]}>
-            {shown.total} rows: {shown.created} {result ? 'added' : 'new'}, {shown.updated} {result ? 'updated' : 'to update'}, {shown.skipped} with problems
-          </Text>
-          {shown.errors.slice(0, 50).map((e, i) => (
-            <Text key={i} style={{ color: colors.danger, marginTop: 6, fontSize: 14 }}>
-              Row {e.row}{e.student_no ? ` (${e.student_no})` : ''}: {e.message}
-            </Text>
-          ))}
-          {shown.errors.length > 50 ? <Text style={styles.hint}>...and {shown.errors.length - 50} more</Text> : null}
-        </Card>
+        <UploadSummaryCard title={result ? 'Import complete' : 'Check result'} errors={shown.errors} counts={[
+          { n: shown.created, label: result ? 'Added' : 'New', tone: 'ok' },
+          { n: shown.updated, label: result ? 'Updated' : 'To update', tone: 'info' },
+          { n: shown.skipped, label: 'Problems', tone: shown.skipped ? 'danger' : 'muted' },
+        ]} />
       ) : null}
 
       {preview && preview.created + preview.updated > 0 ? (
-        <Button title={`Import ${preview.created + preview.updated} students`} onPress={() => send(false)} loading={busy} />
+        <Button title={`Import ${preview.created + preview.updated} student${preview.created + preview.updated === 1 ? '' : 's'}`}
+          icon="checkmark" onPress={() => send(false)} loading={busy} />
       ) : null}
-      {result ? <Button title="View students" onPress={() => navigation.navigate('Tabs', { screen: 'StudentsTab' })} /> : null}
+      {result ? <Button title="View students" icon="people-outline" onPress={() => navigation.navigate('Tabs', { screen: 'StudentsTab' })} /> : null}
     </Screen>
   );
 }
