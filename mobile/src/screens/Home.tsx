@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
@@ -28,6 +28,16 @@ export default function HomeScreen({ navigation }: any) {
   );
   const s = dash.data?.stats;
   const goTab = (tab: string, params?: object) => navigation.navigate(tab, params);
+  useLayoutEffect(() => {
+    if (user?.role !== 'faculty') return;
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable onPress={() => navigation.navigate('Profile')} style={{ paddingHorizontal: 12 }}>
+          <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 16 }}>Profile</Text>
+        </Pressable>
+      ),
+    });
+  }, [navigation, user?.role]);
 
   return (
     <ScrollView
@@ -50,6 +60,9 @@ export default function HomeScreen({ navigation }: any) {
           <Stat label="Counselled this month" value={s.completed_this_month} tone={colors.ok} />
           {user?.role === 'faculty' ? (
             <Stat label="Concerns I raised (open)" value={s.raised_active} onPress={() => goTab('CasesTab')} />
+          ) : null}
+          {user?.role === 'faculty' ? (
+            <Stat label="Courses I teach" value={s.courses} onPress={() => goTab('CoursesTab')} />
           ) : null}
         </View>
       ) : null}

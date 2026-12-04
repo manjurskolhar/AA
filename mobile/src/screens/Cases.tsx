@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, TextInput, View } from 'react-native';
 import {
   api, Appointment, ApptMode, Case, CaseDetail, CaseStatus, CATEGORIES, Category, categoryLabel, ContactOutcome,
-  LookupStudent, Priority, qs,
+  Course, courseTitle, LookupStudent, Priority, qs,
 } from '../api';
 import { useAuth } from '../auth';
 import { ContactButtons, DateTimeField } from '../components';
@@ -240,8 +240,9 @@ function StudentSearch({ onPick }: { onPick: (s: LookupStudent) => void }) {
 
 export function RaiseCaseScreen({ route, navigation }: any) {
   const params = route.params || {};
+  const bulkIds: number[] | undefined = params.studentIds;
   const [student, setStudent] = useState<{ id: number; name: string; student_no?: string; advisor?: string | null } | null>(
-    params.studentId ? { id: params.studentId, name: params.studentName } : null,
+    params.studentId ? { id: params.studentId, name: params.studentName, advisor: params.advisor } : null,
   );
   const [category, setCategory] = useState<Category | null>(null);
   const [course, setCourse] = useState('');
@@ -250,10 +251,23 @@ export function RaiseCaseScreen({ route, navigation }: any) {
   const [priority, setPriority] = useState<Priority | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const myCourses = useLoad(() => api.get<Course[]>('/courses'));
 
-  if (!student) {
+  if (!student && !bulkIds) {
     return (
       <Screen>
+        {myCourses.data?.length ? (
+          <>
+            <SectionTitle>From my courses</SectionTitle>
+            {myCourses.data.map((c) => (
+              <Card key={c.id} onPress={() => navigation.replace('CourseDetail', { id: c.id, title: `${c.code}${c.section ? ` (${c.section})` : ''}` })}>
+                <Text style={styles.title}>{courseTitle(c)}</Text>
+                <Text style={styles.hint}>{c.student_count} students - pick one or several</Text>
+              </Card>
+            ))}
+            <SectionTitle>Or find any student</SectionTitle>
+          </>
+        ) : null}
         <StudentSearch onPick={(s) => setStudent({ id: s.id, name: s.name, student_no: s.student_no, advisor: s.faculty_name })} />
       </Screen>
     );
@@ -263,10 +277,17 @@ export function RaiseCaseScreen({ route, navigation }: any) {
     setBusy(true);
     setError(null);
     try {
-      const k = await api.post<Case>('/cases', {
-        student_id: student.id, category, course, marks, reason, priority: priority || undefined,
-      });
-      navigation.replace('CaseDetail', { id: k.id });
+      const common = { category, marks, reason, priority: priority || undefined };
+      if (bulkIds) {
+        const r = await api.post<{ created: number; skipped: { student_id: number; message: string }[] }>('/cases/bulk',
+          { ...common, course_id: params.courseId, student_ids: bulkIds });
+        notify(`${r.created} concern${r.created === 1 ? '' : 's'} sent to advisors`,
+          r.skipped.length ? `${r.skipped.length} skipped (already have an open concern for this course).` : undefined);
+        navigation.goBack();
+      } else {
+        const k = await api.post<Case>('/cases', { ...common, student_id: student!.id, course_id: params.courseId, course });
+        navigation.replace('CaseDetail', { id: k.id });
+      }
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
 
@@ -275,20 +296,34 @@ export function RaiseCaseScreen({ route, navigation }: any) {
     <Screen>
       <Card style={styles.rowBetween as any}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{student.name}</Text>
-          {student.student_no ? <Text style={styles.sub}>{student.student_no}</Text> : null}
-          {student.advisor ? <Text style={styles.hint}>Advisor: {student.advisor}</Text> : null}
+          {bulkIds ? (
+            <>
+              <Text style={styles.title}>{bulkIds.length} students</Text>
+              <Text style={styles.sub} numberOfLines={3}>{(params.studentNames || []).join(', ')}</Text>
+              <Text style={styles.hint}>Each concern goes to that student's own advisor.</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.title}>{student!.name}</Text>
+              {student!.student_no ? <Text style={styles.sub}>{student!.student_no}</Text> : null}
+              <Text style={styles.hint}>Advisor: {student!.advisor || 'not assigned yet'}</Text>
+            </>
+          )}
         </View>
-        {!params.studentId ? <Button title="Change" small variant="ghost" onPress={() => setStudent(null)} /> : null}
+        {!params.studentId && !bulkIds ? <Button title="Change" small variant="ghost" onPress={() => setStudent(null)} /> : null}
       </Card>
       <ErrorText text={error} />
       <Choice label="Reason *" options={CATEGORIES} value={category} onChange={setCategory} />
-      <Field label="Course" value={course} onChangeText={setCourse} placeholder="e.g. MATH 101 Calculus" />
-      <Field label="Marks" value={marks} onChangeText={setMarks} placeholder="e.g. 8/30 in midterm" />
+      {params.courseLabel
+        ? <Row label="Course" value={params.courseLabel} />
+        : <Field label="Course" value={course} onChangeText={setCourse} placeholder="e.g. MATH 101 Calculus" />}
+      <View style={{ height: params.courseLabel ? 12 : 0 }} />
+      <Field label={bulkIds ? 'Marks (same for all, optional)' : 'Marks'} value={marks} onChangeText={setMarks} placeholder="e.g. 8/30 in midterm" />
       <Field label={category === 'other' ? 'Describe the problem *' : 'Details (optional)'} value={reason} onChangeText={setReason}
         multiline placeholder="e.g. Absent from 5 lectures, did not submit lab 3" />
       <Choice label="Priority" options={PRIORITIES} value={priority ?? (category === 'failed' ? 'high' : 'normal')} onChange={setPriority} />
-      <Button title="Send to advisor" onPress={save} loading={busy} disabled={!category || needsDetails} />
+      <Button title={bulkIds ? `Send ${bulkIds.length} concerns to advisors` : 'Send to advisor'} onPress={save} loading={busy}
+        disabled={!category || needsDetails} />
       <Text style={[styles.hint, { textAlign: 'center' }]}>The student's advisor will contact them and arrange counselling.</Text>
     </Screen>
   );

@@ -91,7 +91,25 @@ CREATE TABLE IF NOT EXISTS appointments (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- A course (section) a faculty member teaches, and the students enrolled in it.
+CREATE TABLE IF NOT EXISTS courses (
+  id INTEGER PRIMARY KEY,
+  teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  section TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (teacher_id, code, section)
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  PRIMARY KEY (course_id, student_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_students_faculty ON students(faculty_id);
+CREATE INDEX IF NOT EXISTS idx_enrollments_student ON enrollments(student_id);
 CREATE INDEX IF NOT EXISTS idx_students_program ON students(program_id);
 CREATE INDEX IF NOT EXISTS idx_cases_student ON cases(student_id);
 CREATE INDEX IF NOT EXISTS idx_appts_case ON appointments(case_id);
@@ -101,6 +119,7 @@ CREATE INDEX IF NOT EXISTS idx_appts_time ON appointments(scheduled_at);
 // Migrations for databases created before a column existed.
 const caseCols = db.prepare('PRAGMA table_info(cases)').all().map((c) => c.name);
 if (!caseCols.includes('category')) db.exec("ALTER TABLE cases ADD COLUMN category TEXT NOT NULL DEFAULT 'other'");
+if (!caseCols.includes('course_id')) db.exec('ALTER TABLE cases ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL');
 
 export function tx(fn) {
   db.exec('BEGIN');

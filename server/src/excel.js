@@ -35,7 +35,7 @@ function cellText(cell) {
 }
 
 /** Read the first sheet of an .xlsx or .csv buffer into row objects. */
-export async function parseStudentSheet(buffer, filename = '') {
+export async function parseStudentSheet(buffer, filename = '', { requireName = true } = {}) {
   const wb = new ExcelJS.Workbook();
   if (filename.toLowerCase().endsWith('.csv')) {
     const { Readable } = await import('node:stream');
@@ -56,14 +56,16 @@ export async function parseStudentSheet(buffer, filename = '') {
       if (field && !Object.values(m).includes(field)) m[col] = field;
     });
     const fields = Object.values(m);
-    if (fields.includes('student_no') && fields.includes('name')) {
+    if (fields.includes('student_no') && (!requireName || fields.includes('name'))) {
       headerRow = r;
       map = m;
       break;
     }
   }
   if (!headerRow) {
-    throw new Error('Could not find the header row. The sheet needs at least "Student ID" and "Name" columns.');
+    throw new Error(requireName
+      ? 'Could not find the header row. The sheet needs at least "Student ID" and "Name" columns.'
+      : 'Could not find the header row. The sheet needs a "Student ID" column.');
   }
 
   const rows = [];
@@ -90,5 +92,19 @@ export async function buildTemplate(programs) {
   ];
   ref.getRow(1).font = { bold: true };
   programs.forEach((p) => ref.addRow({ code: p.code, name: p.name }));
+  return wb.xlsx.writeBuffer();
+}
+
+/** Course roster: Student ID is enough for students already in the system; Name and Program let new ones be added. */
+export async function buildRosterTemplate() {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Course roster');
+  ws.columns = [
+    { header: 'Student ID', key: 'student_no', width: 16 },
+    { header: 'Name', key: 'name', width: 28 },
+    { header: 'Program', key: 'program', width: 14 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  ws.addRow({ student_no: '441000101', name: 'Example Student', program: 'CS' });
   return wb.xlsx.writeBuffer();
 }

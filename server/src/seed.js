@@ -43,12 +43,21 @@ function seedDemo() {
     user('Dr. Omar Khalid', 'assistant.ee@university.edu', 'assistant', eng, ee, '+966500000102');
     const f1 = user('Dr. Faisal Noor', 'faisal@university.edu', 'faculty', ccis, null, '+966500000201');
     const f2 = user('Dr. Huda Saleh', 'huda@university.edu', 'faculty', ccis, null, '+966500000202');
-    user('Dr. Yusuf Ali', 'yusuf@university.edu', 'faculty', eng, null, '+966500000203');
+    const f3 = user('Dr. Yusuf Ali', 'yusuf@university.edu', 'faculty', eng, null, '+966500000203');
 
     const s1 = student('441000101', 'Ahmed Hassan', cs, f1, '+966511111101');
-    student('441000102', 'Mona Ibrahim', cs, f1, '+966511111102');
+    const s2 = student('441000102', 'Mona Ibrahim', cs, f1, '+966511111102');
     const s3 = student('441000103', 'Khalid Saeed', is, f1, '+966511111103');
-    student('441000104', 'Lina Mahmoud', cs, f2, '+966511111104');
+    const s4 = student('441000104', 'Lina Mahmoud', cs, f2, '+966511111104');
+
+    // Courses each faculty member teaches; their students come from different programs and advisors.
+    const course = (teacher, code, name, section, students) => {
+      const id = db.prepare('INSERT INTO courses (teacher_id, code, name, section) VALUES (?, ?, ?, ?)').run(teacher, code, name, section).lastInsertRowid;
+      for (const st of students) db.prepare('INSERT INTO enrollments (course_id, student_id) VALUES (?, ?)').run(id, st);
+    };
+    course(f3, 'MATH 106', 'Calculus I', '101', [s1, s2, s3, s4]);
+    course(f2, 'CSC 212', 'Data Structures', '201', [s1, s2, s4]);
+    course(f1, 'IS 230', 'Databases', '301', [s3]);
 
     // Concerns are raised by course teachers; the student's advisor handles them.
     const kase = (s, by, course, marks, category, reason, priority, status) =>

@@ -12,13 +12,14 @@ import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
 import { CaseDetailScreen, CasesScreen, RaiseCaseScreen, ScheduleAppointmentScreen } from './src/screens/Cases';
 import { AppointmentDetailScreen, AppointmentsScreen } from './src/screens/Appointments';
+import { CourseDetailScreen, CourseFormScreen, CoursesScreen, RosterUploadScreen } from './src/screens/Courses';
 import { AdvisorStatusScreen, CollegeStatusScreen, ProgramStatusScreen } from './src/screens/Status';
 import { ChangePasswordScreen, CollegesScreen, MoreScreen, UserFormScreen, UsersScreen } from './src/screens/Admin';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const ICONS: Record<string, string> = { HomeTab: '⌂', StudentsTab: '☰', CasesTab: '!', AppointmentsTab: '◷', MoreTab: '⋯' };
+const ICONS: Record<string, string> = { HomeTab: '⌂', StudentsTab: '☰', CoursesTab: '▤', CasesTab: '!', AppointmentsTab: '◷', MoreTab: '⋯' };
 
 function Tabs() {
   const { user } = useAuth();
@@ -32,9 +33,11 @@ function Tabs() {
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home' }} />
       <Tab.Screen name="StudentsTab" component={StudentsScreen} options={{ title: user?.role === 'faculty' ? 'My advisees' : 'Students' }} />
+      {user?.role === 'faculty' ? <Tab.Screen name="CoursesTab" component={CoursesScreen} options={{ title: 'My courses' }} /> : null}
       <Tab.Screen name="CasesTab" component={CasesScreen} options={{ title: 'Concerns' }} />
       <Tab.Screen name="AppointmentsTab" component={AppointmentsScreen} options={{ title: 'Appointments' }} />
-      <Tab.Screen name="MoreTab" component={MoreScreen} options={{ title: user?.role === 'faculty' ? 'Profile' : 'Manage' }} />
+      {/* Faculty reach their profile from the Home header instead, to keep five tabs. */}
+      {user?.role !== 'faculty' ? <Tab.Screen name="MoreTab" component={MoreScreen} options={{ title: 'Manage' }} /> : null}
     </Tab.Navigator>
   );
 }
@@ -65,6 +68,10 @@ function Root() {
           <Stack.Screen name="ProgramStatus" component={ProgramStatusScreen} options={({ route }: any) => ({ title: route.params?.collegeName || 'Program status' })} />
           <Stack.Screen name="AdvisorStatus" component={AdvisorStatusScreen} options={({ route }: any) => ({ title: route.params?.programName || 'Status by faculty' })} />
           <Stack.Screen name="CaseList" component={CasesScreen} options={({ route }: any) => ({ title: route.params?.title || 'Concerns' })} />
+          <Stack.Screen name="CourseForm" component={CourseFormScreen} options={{ title: 'Add course' }} />
+          <Stack.Screen name="CourseDetail" component={CourseDetailScreen} options={({ route }: any) => ({ title: route.params?.title || 'Course' })} />
+          <Stack.Screen name="RosterUpload" component={RosterUploadScreen} options={{ title: 'Course student list' }} />
+          <Stack.Screen name="Profile" component={MoreScreen} options={{ title: 'Profile' }} />
           <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Change password' }} />
         </>
       )}

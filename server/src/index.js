@@ -5,7 +5,7 @@ import multer from 'multer';
 import os from 'node:os';
 import { db, tx } from './db.js';
 import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
-import { parseStudentSheet, buildTemplate } from './excel.js';
+import { parseStudentSheet, buildTemplate, buildRosterTemplate } from './excel.js';
 import { ensureAdmin } from './seed.js';
 
 const app = express();
@@ -44,6 +44,13 @@ app.get('/api/public/template', h(async (req, res) => {
   const buf = await buildTemplate(programs);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="student-list-template.xlsx"');
+  res.send(Buffer.from(buf));
+}));
+
+app.get('/api/public/roster-template', h(async (_req, res) => {
+  const buf = await buildRosterTemplate();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="course-roster-template.xlsx"');
   res.send(Buffer.from(buf));
 }));
 
@@ -452,19 +459,48 @@ app.get('/api/cases/:id', h((req, res) => {
   res.json({ ...shapeCase(req.user, k), contacts, appointments });
 }));
 
+function caseInput(body) {
+  const category = body.category;
+  if (!CATEGORIES[category]) throw new HttpError(400, 'Choose a reason');
+  if (category === 'other' && !str(body.reason)) throw new HttpError(400, 'Describe the problem');
+  const priority = ['low', 'normal', 'high'].includes(body.priority) ? body.priority : category === 'failed' ? 'high' : 'normal';
+  return { category, priority, reason: str(body.reason, 2000) || CATEGORIES[category] };
+}
+
+const insertCase = db.prepare(`INSERT INTO cases (student_id, raised_by, course_id, course, marks, category, reason, priority)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+
 app.post('/api/cases', h((req, res) => {
   required(req.body, 'student_id', 'category');
-  const category = req.body.category;
-  if (!CATEGORIES[category]) throw new HttpError(400, 'Choose a reason');
-  if (category === 'other' && !str(req.body.reason)) throw new HttpError(400, 'Describe the problem');
-  const s = db.prepare('SELECT id, faculty_id FROM students WHERE id = ?').get(Number(req.body.student_id));
+  const input = caseInput(req.body);
+  const s = db.prepare('SELECT id FROM students WHERE id = ?').get(Number(req.body.student_id));
   if (!s) throw new HttpError(404, 'Student not found');
-  const priority = ['low', 'normal', 'high'].includes(req.body.priority) ? req.body.priority
-    : category === 'failed' ? 'high' : 'normal';
-  const r = db.prepare('INSERT INTO cases (student_id, raised_by, course, marks, category, reason, priority) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(s.id, req.user.id, str(req.body.course, 120), str(req.body.marks, 40), category,
-      str(req.body.reason, 2000) || CATEGORIES[category], priority);
+  const course = req.body.course_id ? getCourseForUser(req.user, req.body.course_id) : null;
+  const r = insertCase.run(s.id, req.user.id, course?.id ?? null, str(req.body.course, 120) || (course ? courseLabel(course) : null),
+    str(req.body.marks, 40), input.category, input.reason, input.priority);
   res.status(201).json(shapeCase(req.user, readCase(req.user, r.lastInsertRowid)));
+}));
+
+// Several students from one course at once (e.g. everyone who failed a midterm).
+app.post('/api/cases/bulk', h((req, res) => {
+  required(req.body, 'course_id', 'category');
+  const ids = Array.isArray(req.body.student_ids) ? req.body.student_ids.map(Number).filter(Boolean) : [];
+  if (!ids.length) throw new HttpError(400, 'Select at least one student');
+  if (ids.length > 300) throw new HttpError(400, 'Select at most 300 students at a time');
+  const input = caseInput(req.body);
+  const course = getCourseForUser(req.user, req.body.course_id);
+  const enrolled = db.prepare('SELECT 1 FROM enrollments WHERE course_id = ? AND student_id = ?');
+  const active = db.prepare("SELECT 1 FROM cases WHERE student_id = ? AND course_id = ? AND status != 'resolved'");
+  const result = { created: 0, skipped: [] };
+  tx(() => {
+    for (const id of [...new Set(ids)]) {
+      if (!enrolled.get(course.id, id)) { result.skipped.push({ student_id: id, message: 'Not in this course' }); continue; }
+      if (active.get(id, course.id)) { result.skipped.push({ student_id: id, message: 'Already has an open concern for this course' }); continue; }
+      insertCase.run(id, req.user.id, course.id, courseLabel(course), str(req.body.marks, 40), input.category, input.reason, input.priority);
+      result.created++;
+    }
+  });
+  res.status(201).json(result);
 }));
 
 app.put('/api/cases/:id', h((req, res) => {
@@ -561,6 +597,121 @@ app.put('/api/appointments/:id', h((req, res) => {
   res.json(getApptForUser(req.user, a.id));
 }));
 
+// ---------- Courses a faculty member teaches, and their rosters ----------
+const courseLabel = (c) => `${c.code}${c.section ? ` (${c.section})` : ''} ${c.name}`.trim();
+
+function getCourseForUser(user, id) {
+  const c = db.prepare('SELECT c.*, u.name AS teacher_name FROM courses c LEFT JOIN users u ON u.id = c.teacher_id WHERE c.id = ?').get(Number(id));
+  if (!c || (user.role !== 'admin' && c.teacher_id !== user.id)) throw new HttpError(404, 'Course not found');
+  return c;
+}
+
+const COURSE_SELECT = `
+  SELECT c.*, u.name AS teacher_name,
+         (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS student_count,
+         (SELECT COUNT(*) FROM cases k WHERE k.course_id = c.id AND k.status != 'resolved') AS active_concerns
+    FROM courses c LEFT JOIN users u ON u.id = c.teacher_id`;
+
+app.get('/api/courses', (req, res) => {
+  const all = req.user.role === 'admin' && req.query.all === '1';
+  res.json(db.prepare(`${COURSE_SELECT} WHERE ${all ? '1=1' : 'c.teacher_id = ?'} ORDER BY c.code, c.section`)
+    .all(...(all ? [] : [req.user.id])));
+});
+
+app.post('/api/courses', allow('faculty', 'admin'), h((req, res) => {
+  required(req.body, 'code', 'name');
+  const teacherId = req.user.role === 'faculty' ? req.user.id : Number(req.body.teacher_id) || req.user.id;
+  try {
+    const r = db.prepare('INSERT INTO courses (teacher_id, code, name, section) VALUES (?, ?, ?, ?)')
+      .run(teacherId, str(req.body.code, 30).toUpperCase(), str(req.body.name, 200), str(req.body.section, 20) || '');
+    res.status(201).json(db.prepare(`${COURSE_SELECT} WHERE c.id = ?`).get(r.lastInsertRowid));
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'You already have this course and section');
+    throw e;
+  }
+}));
+
+app.delete('/api/courses/:id', h((req, res) => {
+  const c = getCourseForUser(req.user, req.params.id);
+  db.prepare('DELETE FROM courses WHERE id = ?').run(c.id);
+  res.json({ ok: true });
+}));
+
+app.get('/api/courses/:id/students', h((req, res) => {
+  const c = getCourseForUser(req.user, req.params.id);
+  const students = db.prepare(`
+    SELECT s.id, s.student_no, s.name, p.code AS program_code, col.name AS college_name, s.faculty_id, f.name AS faculty_name,
+           (SELECT COUNT(*) FROM cases k WHERE k.student_id = s.id AND k.course_id = ? AND k.status != 'resolved') AS active_concerns
+      FROM enrollments e
+      JOIN students s ON s.id = e.student_id
+      JOIN programs p ON p.id = s.program_id
+      JOIN colleges col ON col.id = p.college_id
+      LEFT JOIN users f ON f.id = s.faculty_id
+     WHERE e.course_id = ? ORDER BY s.name`).all(c.id, c.id);
+  res.json({ course: { ...c, label: courseLabel(c) }, students });
+}));
+
+app.post('/api/courses/:id/students', h((req, res) => {
+  const c = getCourseForUser(req.user, req.params.id);
+  required(req.body, 'student_no');
+  const s = db.prepare('SELECT id FROM students WHERE student_no = ?').get(str(req.body.student_no, 40));
+  if (!s) throw new HttpError(404, 'No student with that ID. Upload a roster with Name and Program to add new students.');
+  db.prepare('INSERT OR IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)').run(c.id, s.id);
+  res.status(201).json({ ok: true });
+}));
+
+app.delete('/api/courses/:id/students/:studentId', h((req, res) => {
+  const c = getCourseForUser(req.user, req.params.id);
+  db.prepare('DELETE FROM enrollments WHERE course_id = ? AND student_id = ?').run(c.id, Number(req.params.studentId));
+  res.json({ ok: true });
+}));
+
+app.post('/api/courses/:id/upload', upload.single('file'), h(async (req, res) => {
+  const course = getCourseForUser(req.user, req.params.id);
+  if (!req.file) throw new HttpError(400, 'Attach an Excel (.xlsx) or CSV file');
+  const name = req.file.originalname || '';
+  if (!/\.(xlsx|csv)$/i.test(name)) throw new HttpError(400, 'Only .xlsx or .csv files are supported (save .xls as .xlsx first)');
+  let parsed;
+  try {
+    parsed = await parseStudentSheet(req.file.buffer, name, { requireName: false });
+  } catch (e) {
+    throw new HttpError(400, `Could not read the file: ${e.message}`);
+  }
+  const dryRun = req.body.dry_run === 'true';
+  const summary = { total: parsed.rows.length, enrolled: 0, already: 0, created: 0, skipped: 0, errors: [], dry_run: dryRun };
+  const findStudent = db.prepare('SELECT id FROM students WHERE student_no = ?');
+  const isEnrolled = db.prepare('SELECT 1 FROM enrollments WHERE course_id = ? AND student_id = ?');
+  const enroll = db.prepare('INSERT OR IGNORE INTO enrollments (course_id, student_id) VALUES (?, ?)');
+  const findPrograms = db.prepare('SELECT * FROM programs WHERE code = ? COLLATE NOCASE OR name = ? COLLATE NOCASE');
+  const addStudent = db.prepare('INSERT INTO students (student_no, name, email, phone, program_id) VALUES (?, ?, ?, ?, ?)');
+  const seen = new Set();
+
+  const run = () => {
+    for (const row of parsed.rows) {
+      const fail = (msg) => { summary.skipped++; summary.errors.push({ row: row._row, student_no: row.student_no || '', message: msg }); };
+      const no = str(row.student_no, 40);
+      if (!no) { fail('Student ID is empty'); continue; }
+      if (seen.has(no.toLowerCase())) { fail('Duplicate Student ID in this file'); continue; }
+      seen.add(no.toLowerCase());
+      let student = findStudent.get(no);
+      if (!student) {
+        // Not uploaded by an advisor yet: add them (no advisor) if the sheet says who they are.
+        if (!str(row.name) || !str(row.program)) { fail('Student not found; add Name and Program columns to create them'); continue; }
+        const programs = findPrograms.all(str(row.program, 200), str(row.program, 200));
+        if (programs.length !== 1) { fail(programs.length ? `Program "${row.program}" exists in several colleges; use the full program name` : `Program "${row.program}" not found`); continue; }
+        if (dryRun) { summary.created++; summary.enrolled++; continue; }
+        student = { id: addStudent.run(no, str(row.name, 200), str(row.email, 200), str(row.phone, 40), programs[0].id).lastInsertRowid };
+        summary.created++;
+      }
+      if (isEnrolled.get(course.id, student.id)) { summary.already++; continue; }
+      if (!dryRun) enroll.run(course.id, student.id);
+      summary.enrolled++;
+    }
+  };
+  if (dryRun) run(); else tx(run);
+  res.json(summary);
+}));
+
 // ---------- Status reports ----------
 // Concern counts per group. LEFT JOINs keep groups with no students/concerns at zero.
 const COUNTS = `
@@ -622,6 +773,7 @@ app.get('/api/dashboard', (req, res) => {
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 
   const stats = {
+    courses: db.prepare('SELECT COUNT(*) n FROM courses WHERE teacher_id = ?').get(req.user.id).n,
     raised_active: db.prepare("SELECT COUNT(*) n FROM cases WHERE raised_by = ? AND status != 'resolved'").get(req.user.id).n,
     students: one('SELECT COUNT(*) n FROM students s WHERE $SCOPE'),
     open_cases: one("SELECT COUNT(*) n FROM cases k JOIN students s ON s.id = k.student_id WHERE $SCOPE AND k.status = 'open'"),

@@ -122,6 +122,20 @@ export interface UploadSummary {
   errors: { row: number; student_no: string; message: string }[];
 }
 export interface Dashboard {
-  stats: { raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
+  stats: { courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
   breakdown: { id: number; label: string; students: number; active_cases: number }[];
 }
+export interface Course {
+  id: number; teacher_id: number; code: string; name: string; section: string; teacher_name?: string;
+  student_count: number; active_concerns: number;
+}
+export interface RosterStudent {
+  id: number; student_no: string; name: string; program_code: string; college_name: string;
+  faculty_id?: number | null; faculty_name?: string | null; active_concerns: number;
+}
+export interface RosterUploadSummary {
+  total: number; enrolled: number; already: number; created: number; skipped: number; dry_run: boolean;
+  errors: { row: number; student_no: string; message: string }[];
+}
+export const courseTitle = (c: Pick<Course, 'code' | 'name' | 'section'>) =>
+  `${c.code}${c.section ? ` (${c.section})` : ''} ${c.name}`;

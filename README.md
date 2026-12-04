@@ -16,10 +16,15 @@ A faculty member is both:
 
 - **Advisor:** uploads the Excel list of the students they advise and counsel (their *advisees*). They receive every concern about an advisee,
   call the student, book the counselling appointment and record the outcome.
-- **Course teacher:** teaches students from any program or college. When a student does badly in their course they
-  **raise a concern** (find the student by ID or name; reason: Low marks, Failed, Absences, Missing work, Behaviour, Other).
-  The concern goes to that student's advisor. The teacher sees only its status (*Waiting for advisor*, *Counselling booked*, *Counselled*)
-  under **Concerns > I raised**, not the student's contact details or the advisor's notes.
+- **Course teacher:** adds the courses they teach under **My courses** (code, name, section) and uploads each course's student list
+  (Excel with a Student ID column, or add students by ID). Students in a course come from many programs and advisors.
+  From the course they tap a student, or **Select** several (e.g. everyone who failed the midterm), pick a reason
+  (Low marks, Failed, Absences, Missing work, Behaviour, Other) and send. Each concern goes to that student's own advisor.
+  The teacher sees only its status (*Waiting for advisor*, *Counselling booked*, *Counselled*) under **Concerns > I raised**,
+  not the student's contact details or the advisor's notes. A student can also be found by ID or name without a course.
+
+A student on a course list who is not in the system yet is added if the sheet has Name and Program columns; they show as
+**No advisor** until their advisor uploads them, so administrators can spot them in the status reports.
 
 Students are not app users. Each student belongs to a program and has one advisor.
 
@@ -28,7 +33,7 @@ Students are not app users. Each student belongs to a program and has one adviso
 1. Admin creates colleges and programs (each program has a short **code**, e.g. `CS`), then the assistant admin and faculty accounts.
 2. Each advisor opens **Upload my advisees**, downloads the template, fills it in, and uploads it.
    The app first **checks** the file and lists any problem rows, then imports.
-3. A course teacher taps **Raise concern**, finds the student, picks the reason, and adds course and marks.
+3. A course teacher opens one of **My courses**, taps a student (or selects several), picks the reason and adds marks.
 4. The advisor sees it under **Concerns > My advisees**, **calls** the student (one tap), logs the call, and **schedules an appointment**.
 5. After the session they mark it **Counselled** (with notes), **Student did not come**, or **Cancelled**.
    Counselled without a follow-up marks the concern resolved, and the teacher sees *Counselled*.
