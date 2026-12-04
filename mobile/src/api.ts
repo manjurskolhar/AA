@@ -40,9 +40,13 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   let res: Response;
+  // Without a time limit a blocked connection leaves the screen spinning with no message.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), isForm ? 120_000 : 20_000);
   try {
     res = await fetch(`${BASE_URL}/api${path}`, {
       method,
+      signal: ctrl.signal,
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}),
@@ -50,7 +54,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body == null ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, `Cannot reach the server at ${BASE_URL}. Check it is running and on the same network.`);
+    throw new ApiError(0, `Cannot reach the server at ${BASE_URL}. Check it is running and that this device is on the same network.`);
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
