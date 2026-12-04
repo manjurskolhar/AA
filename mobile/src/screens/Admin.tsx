@@ -217,11 +217,15 @@ export function CollegesScreen() {
     setProg({ name: '', code: '' });
     setAdding(null);
   });
+  // A refused delete is reported in a dialog: the error line at the top may be scrolled out of view.
+  const remove = async (path: string) => {
+    try { await api.del(path); reload(); } catch (e: any) { notify('Could not delete', e.message); }
+  };
   const removeProgram = async (p: Program) => {
-    if (await confirm('Delete program', `Delete ${p.name}?`, 'Delete')) run(() => api.del(`/programs/${p.id}`));
+    if (await confirm('Delete program', `Delete ${p.name}?`, 'Delete')) remove(`/programs/${p.id}`);
   };
   const removeCollege = async (c: College) => {
-    if (await confirm('Delete college', `Delete ${c.name} and its programs?`, 'Delete')) run(() => api.del(`/colleges/${c.id}`));
+    if (await confirm('Delete college', `Delete ${c.name} and its programs?`, 'Delete')) remove(`/colleges/${c.id}`);
   };
 
   return (
