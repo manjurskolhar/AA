@@ -39,6 +39,9 @@ function Menu({ items }: { items: MenuItem[] }) {
 export function MoreScreen({ navigation }: any) {
   const { user, signOut } = useAuth();
   const go = (screen: string, params?: object) => () => navigation.navigate(screen, params);
+  const regs = useLoad(() => user && user.role !== 'faculty' ? api.get<unknown[]>('/registrations') : Promise.resolve([]), [user?.role]);
+  const waiting = regs.data?.length || 0;
+  const regSub = waiting ? `${waiting} waiting for your approval` : 'Faculty who signed up themselves';
   const signOutNow = async () => { if (await confirm('Sign out', 'Sign out of this device?', 'Sign out')) signOut(); };
   return (
     <Screen>
@@ -60,6 +63,7 @@ export function MoreScreen({ navigation }: any) {
             { title: 'College chairmen', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
             { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+            { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
             { title: 'Academic Advising Unit', sub: 'Accounts with university-wide access', icon: 'shield-checkmark', onPress: go('Users', { role: 'admin' }) },
           ]} />
           <SectionTitle>Security</SectionTitle>
@@ -79,6 +83,7 @@ export function MoreScreen({ navigation }: any) {
             { title: 'Programs', sub: 'Programs in your college', icon: 'business', onPress: go('Colleges') },
             { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+            { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
           ]} />
         </>
       ) : null}
@@ -91,6 +96,8 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>Your college</SectionTitle>
           <Menu items={[
             { title: 'Faculty', sub: `Faculty members in ${user.college_name || 'your college'}`, icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+            { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
+
           ]} />
         </>
       ) : null}

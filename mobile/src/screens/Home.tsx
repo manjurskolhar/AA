@@ -95,6 +95,16 @@ export default function HomeScreen({ navigation }: any) {
 
       <View style={[styles.screenContent, frame, { marginTop: -48, paddingTop: 0 }]}>
         <ErrorText text={dash.error} />
+        {s?.registrations_pending ? (
+          <Pressable onPress={() => navigation.navigate('Registrations')} accessibilityRole="button"
+            style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 12, borderColor: colors.accent, backgroundColor: colors.accentLight, marginBottom: 12 }]}>
+            <Icon name="person-add-outline" size={20} color={colors.accent} />
+            <Text style={{ flex: 1, fontWeight: '600' }}>
+              {s.registrations_pending} faculty registration{s.registrations_pending === 1 ? '' : 's'} waiting for approval
+            </Text>
+            <Icon name="chevron-forward" size={18} color={colors.accent} />
+          </Pressable>
+        ) : null}
         {s && chairman ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             <Stat label="Concerns raised" value={s.open_cases + s.scheduled_cases + s.resolved_cases} icon="flag" tone={[colors.primaryLight, colors.primary]}

@@ -47,7 +47,7 @@ app.post('/api/auth/login', rateLimit({ windowMs: 60_000, max: 20, message: 'Too
     audit(req, 'login_blocked', 'user', null, email, null);
     throw new HttpError(429, `Too many wrong passwords. Try again in ${locked} minute${locked === 1 ? '' : 's'}.`);
   }
-  const row = db.prepare('SELECT id, password_hash, active FROM users WHERE email = ?').get(email);
+  const row = db.prepare('SELECT id, password_hash, active, pending FROM users WHERE email = ?').get(email);
   // Compare against a dummy hash when the email is unknown so timing does not reveal which emails exist.
   const ok = bcrypt.compareSync(String(req.body.password), row?.password_hash || DUMMY_HASH);
   if (!row || !ok) {
@@ -55,6 +55,7 @@ app.post('/api/auth/login', rateLimit({ windowMs: 60_000, max: 20, message: 'Too
     audit(req, 'login_failed', 'user', row?.id ?? null, email, null);
     throw new HttpError(401, nowLocked ? 'Too many wrong passwords. Account locked for 15 minutes.' : 'Wrong email or password');
   }
+  if (row.pending) throw new HttpError(403, 'Your registration is waiting for approval by your college chairman or assistant chairman');
   if (!row.active) throw new HttpError(403, 'This account has been deactivated');
   clearLoginFailures(email);
   const user = loadUser(row.id);
@@ -86,6 +87,41 @@ app.get('/api/public/report/:token', h(async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="advising-report-${slug}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(Buffer.from(buf));
+}));
+
+// ---------- Faculty self-registration ----------
+// Lists colleges and programs (names only) for the sign-up form.
+app.get('/api/public/programs', (_req, res) => {
+  res.json(db.prepare(`SELECT p.id, p.code, p.name, p.college_id, c.name AS college_name
+                         FROM programs p JOIN colleges c ON c.id = p.college_id ORDER BY c.name, p.name`).all());
+});
+
+// Optional: REGISTER_EMAIL_DOMAINS=kfu.edu.sa,university.edu limits sign-up to university addresses.
+const REGISTER_DOMAINS = String(process.env.REGISTER_EMAIL_DOMAINS || '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+
+app.post('/api/public/register', rateLimit({ windowMs: 60_000, max: 5, message: 'Too many registrations from this device, wait a minute' }), h((req, res) => {
+  required(req.body, 'name', 'email', 'password', 'program_id');
+  const email = str(req.body.email, 200).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
+  if (REGISTER_DOMAINS.length && !REGISTER_DOMAINS.includes(email.split('@')[1])) {
+    throw new HttpError(400, `Use your university email (${REGISTER_DOMAINS.map((d) => '@' + d).join(' or ')})`);
+  }
+  const problem = passwordProblem(req.body.password, email);
+  if (problem) throw new HttpError(400, problem);
+  const program = db.prepare('SELECT id, college_id FROM programs WHERE id = ?').get(Number(req.body.program_id));
+  if (!program) throw new HttpError(400, 'Choose your program');
+  const name = str(req.body.name, 200);
+  if (name.length < 3) throw new HttpError(400, 'Enter your full name');
+  try {
+    const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, role, college_id, program_id, active, pending)
+                          VALUES (?, ?, ?, ?, 'faculty', ?, ?, 0, 1)`)
+      .run(name, email, str(req.body.phone, 40), bcrypt.hashSync(String(req.body.password), 10), program.college_id, program.id);
+    audit(req, 'registration_requested', 'user', r.lastInsertRowid, `faculty ${email}`, null);
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That email is already registered. Sign in, or ask your chairman to reset the password.');
+    throw e;
+  }
+  res.status(201).json({ ok: true, message: 'You can sign in once your college chairman or assistant chairman approves it.' });
 }));
 
 app.get('/api/public/roster-template', h(async (_req, res) => {
@@ -189,7 +225,7 @@ const USER_SELECT = `
     LEFT JOIN programs p ON p.id = u.program_id`;
 
 app.get('/api/users', allow('admin', 'chairman', 'assistant'), (req, res) => {
-  const where = [];
+  const where = ['u.pending = 0'];
   const params = [];
   if (req.query.role) { where.push('u.role = ?'); params.push(req.query.role); }
   if (req.user.role === 'chairman') {
@@ -200,7 +236,7 @@ app.get('/api/users', allow('admin', 'chairman', 'assistant'), (req, res) => {
     where.push("u.role = 'faculty' AND u.college_id = ?");
     params.push(req.user.college_id ?? -1);
   }
-  const rows = db.prepare(`${USER_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY u.role, u.name`).all(...params);
+  const rows = db.prepare(`${USER_SELECT} WHERE ${where.join(' AND ')} ORDER BY u.role, u.name`).all(...params);
   res.json(rows.map((r) => ({ ...r, active: !!r.active })));
 });
 
@@ -250,8 +286,42 @@ app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => 
   }
 }));
 
+// Registrations waiting for approval: the Advising Unit sees all, a chairman their college, an assistant chairman their program.
+function registrationScope(user) {
+  if (user.role === 'chairman') return { sql: 'u.college_id = ?', params: [user.college_id ?? -1] };
+  if (user.role === 'assistant') return { sql: 'u.program_id = ?', params: [user.program_id ?? -1] };
+  return { sql: '1=1', params: [] };
+}
+
+app.get('/api/registrations', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const scope = registrationScope(req.user);
+  res.json(db.prepare(`${USER_SELECT} WHERE u.pending = 1 AND ${scope.sql} ORDER BY u.created_at`).all(...scope.params));
+});
+
+function pendingFor(req) {
+  const scope = registrationScope(req.user);
+  const u = db.prepare(`SELECT u.* FROM users u WHERE u.id = ? AND u.pending = 1 AND ${scope.sql}`).get(Number(req.params.id), ...scope.params);
+  if (!u) throw new HttpError(404, 'Registration not found or already handled');
+  return u;
+}
+
+app.post('/api/registrations/:id/approve', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const u = pendingFor(req);
+  db.prepare('UPDATE users SET pending = 0, active = 1 WHERE id = ?').run(u.id);
+  audit(req, 'registration_approved', 'user', u.id, u.email);
+  res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(u.id));
+});
+
+// Declining removes the request (it holds no records yet), so the person can register again if it was a mistake.
+app.post('/api/registrations/:id/decline', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const u = pendingFor(req);
+  db.prepare('DELETE FROM users WHERE id = ? AND pending = 1').run(u.id);
+  audit(req, 'registration_declined', 'user', u.id, u.email);
+  res.json({ ok: true });
+});
+
 app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) => {
-  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
+  const target = db.prepare('SELECT * FROM users WHERE id = ? AND pending = 0').get(req.params.id);
   if (!target) throw new HttpError(404, 'User not found');
   if (req.user.role === 'chairman' && (!['assistant', 'faculty'].includes(target.role) || target.college_id !== req.user.college_id)) {
     throw new HttpError(403, 'You can only manage assistant chairmen and faculty in your college');
@@ -351,7 +421,7 @@ app.get('/api/students/:id', h((req, res) => {
 function facultyFor(user, requestedId) {
   if (user.role === 'faculty') return user;
   if (!requestedId) throw new HttpError(400, 'Choose the faculty member these students are assigned to');
-  const f = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'faculty'").get(Number(requestedId));
+  const f = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'faculty' AND pending = 0").get(Number(requestedId));
   if (!f) throw new HttpError(400, 'Unknown faculty member');
   if (user.role === 'assistant' && f.college_id !== user.college_id) throw new HttpError(403, 'That faculty member is not in your college');
   return f;
@@ -978,7 +1048,10 @@ app.get('/api/dashboard', (req, res) => {
   const now = new Date().toISOString();
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
 
+  const regScope = registrationScope(req.user);
   const stats = {
+    registrations_pending: req.user.role === 'faculty' ? 0
+      : db.prepare(`SELECT COUNT(*) n FROM users u WHERE u.pending = 1 AND ${regScope.sql}`).get(...regScope.params).n,
     courses: db.prepare('SELECT COUNT(*) n FROM courses WHERE teacher_id = ?').get(req.user.id).n,
     raised_active: db.prepare("SELECT COUNT(*) n FROM cases WHERE raised_by = ? AND status != 'resolved'").get(req.user.id).n,
     students: one('SELECT COUNT(*) n FROM students s WHERE $SCOPE'),

@@ -12,6 +12,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { AuthProvider, useAuth } from './src/auth';
 import { ANDROID, colors, font, fontOf, haptic, Icon, IconName, IOS, Loading, useDevice } from './src/ui';
 import LoginScreen from './src/screens/Login';
+import { RegisterScreen, RegistrationsScreen } from './src/screens/Register';
 import HomeScreen from './src/screens/Home';
 import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsScreen } from './src/screens/Students';
 import { CaseDetailScreen, CasesScreen, RaiseCaseScreen, ScheduleAppointmentScreen } from './src/screens/Cases';
@@ -170,7 +171,10 @@ function Root() {
   return (
     <Stack.Navigator screenOptions={{ ...headerOptions, headerBackTitle: 'Back', contentStyle: { backgroundColor: colors.bg } }}>
       {!user ? (
-        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false, title: 'Sign in' }} />
+        <>
+          <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false, title: 'Sign in' }} />
+          <Stack.Screen name="Register" component={RegisterScreen} options={{ headerShown: false, title: 'Faculty registration' }} />
+        </>
       ) : user.must_change_password ? (
         <Stack.Screen name="ForcePassword" component={ChangePasswordScreen} initialParams={{ forced: true }}
           options={{ title: 'Set your password', headerBackVisible: false }} />
@@ -198,6 +202,7 @@ function Root() {
           <Stack.Screen name="CourseDetail" component={CourseDetailScreen} options={({ route }: any) => ({ title: route.params?.title || 'Course' })} />
           <Stack.Screen name="RosterUpload" component={RosterUploadScreen} options={{ title: 'Course student list' }} />
           <Stack.Screen name="Profile" component={MoreScreen} options={{ title: 'Profile' }} />
+          <Stack.Screen name="Registrations" component={RegistrationsScreen} options={{ title: 'Faculty registrations' }} />
           <Stack.Screen name="Audit" component={AuditScreen} options={{ title: 'Activity log' }} />
           <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} options={{ title: 'Change password' }} />
         </>
@@ -225,7 +230,7 @@ function activeRoute(state: NavigationState | undefined): string | undefined {
 }
 
 // Screens with a dark-blue top, where the clock and battery must be white.
-const DARK_TOP = new Set(['Login', 'Tabs', 'HomeTab']);
+const DARK_TOP = new Set(['Login', 'Register', 'Tabs', 'HomeTab']);
 
 export default function App() {
   useOrientationRule();

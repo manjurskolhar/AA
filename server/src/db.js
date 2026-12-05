@@ -142,6 +142,8 @@ if (!caseCols.includes('category')) db.exec("ALTER TABLE cases ADD COLUMN catego
 const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
 if (!userCols.includes('must_change_password')) db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
 // Bumped on password change/reset/deactivation so existing sign-ins stop working.
+// Faculty who registered themselves wait (inactive) until their college chairman or assistant chairman approves them.
+if (!userCols.includes('pending')) db.exec('ALTER TABLE users ADD COLUMN pending INTEGER NOT NULL DEFAULT 0');
 if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 const studentCols = db.prepare('PRAGMA table_info(students)').all().map((c) => c.name);
 // Extra details from the university's student lists, stored as text exactly as exported.

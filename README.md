@@ -93,6 +93,10 @@ npx expo start
 
 - The first administrator account (for the Chairman of the Academic Advising Unit) is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
   (default in `server/src/seed.js`). The app makes them choose a new password at first sign-in.
+- Faculty can register themselves from the sign-in page ("Register as faculty"), choosing their college and program. The account
+  stays locked until the college chairman, the program's assistant chairman or the Advising Unit approves it (Manage > Faculty
+  registrations; Home shows a banner while any are waiting). Set `REGISTER_EMAIL_DOMAINS=kfu.edu.sa` (comma-separated) to accept
+  university email addresses only.
 - `npm run seed` adds demo accounts (assistant admins and faculty listed in `server/src/seed.js`, password `DEMO_PASSWORD` there).
 
 ## Tests

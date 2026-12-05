@@ -134,7 +134,7 @@ export interface UploadSummary {
   errors: { row: number; student_no: string; message: string }[];
 }
 export interface Dashboard {
-  stats: { courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
+  stats: { registrations_pending?: number; courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
   breakdown: { id: number; label: string; students: number; active_cases: number }[];
 }
 export interface Course {

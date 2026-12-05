@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { BASE_URL } from '../api';
 import { Button, ErrorText, Field, Icon, Text, colors, font, styles } from '../ui';
 
-export default function LoginScreen() {
+export default function LoginScreen({ navigation }: any) {
   const { signIn } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,6 +55,10 @@ export default function LoginScreen() {
             <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password"
               onSubmitEditing={submit} placeholder="Enter your password" />
             <Button title="Sign in" onPress={submit} loading={busy} disabled={!email || !password} style={{ marginTop: 4 }} />
+            <View style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 20, paddingTop: 16, alignItems: 'center' }}>
+              <Text style={styles.sub}>Faculty member without an account?</Text>
+              <Button title="Register as faculty" variant="ghost" small icon="person-add-outline" onPress={() => navigation.navigate('Register')} style={{ marginTop: 4 }} />
+            </View>
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 20 }}>
