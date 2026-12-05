@@ -517,21 +517,51 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
   if (!req.file) throw new HttpError(400, SHEET_TYPES_MESSAGE);
   const name = req.file.originalname || '';
   if (!SHEET_TYPES.test(name)) throw new HttpError(400, SHEET_TYPES_MESSAGE);
-  const faculty = facultyFor(req.user, req.body.faculty_id);
-  const collegePrograms = db.prepare('SELECT * FROM programs WHERE college_id = ?').all(faculty.college_id);
-  // Lists without a Major/Program column: the chosen program, else the assistant's own, else the college's only one.
-  const defaultProgram = req.body.program_id ? db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id))
-    : req.user.role === 'assistant' ? collegePrograms.find((p) => p.id === req.user.program_id) ?? null
-      : collegePrograms.length === 1 ? collegePrograms[0] : null;
-
   let parsed;
   try {
     parsed = await parseStudentSheet(req.file.buffer, name);
   } catch (e) {
     throw new HttpError(400, `Could not read the file: ${e.message}`);
   }
+  // The university's advising report names its advisor at the top. A faculty member may only import their own list;
+  // an assistant chairman who chose no advisor gets the one named in the file.
+  const sheetAdvisor = parsed.advisor;
+  const sheetEmail = sheetAdvisor?.email?.toLowerCase();
+  const warnings = [];
+  let requestedFaculty = req.body.faculty_id;
+  if (req.user.role === 'faculty' && sheetEmail && sheetEmail !== req.user.email.toLowerCase()) {
+    throw new HttpError(400, `This list belongs to the advisor ${sheetAdvisor.email}, not to you. Upload your own advising list, or ask your Assistant Chairman to import this one.`);
+  }
+  if (req.user.role !== 'faculty' && !requestedFaculty && sheetEmail) {
+    const named = db.prepare("SELECT id FROM users WHERE email = ? AND role = 'faculty' AND pending = 0 AND active = 1").get(sheetEmail);
+    if (!named) throw new HttpError(400, `This list belongs to ${sheetAdvisor.email}, who has no active faculty account. Add them under Faculty (or approve their registration) first, or choose the advisor yourself.`);
+    requestedFaculty = named.id;
+  }
+  const faculty = facultyFor(req.user, requestedFaculty);
+  if (sheetEmail && faculty.email.toLowerCase() !== sheetEmail) {
+    warnings.push(`The file names ${sheetAdvisor.email} as the advisor, but these students will be assigned to ${faculty.name}.`);
+  }
+  const collegePrograms = db.prepare('SELECT * FROM programs WHERE college_id = ?').all(faculty.college_id);
+  const ownProgram = collegePrograms.find((p) => p.id === faculty.program_id) ?? null;
+  // Lists without a Major/Program column: the chosen program, else the assistant's own, else the college's only one,
+  // else the program the advisor block names, else the advisor's own program.
+  const advisorProgram = sheetAdvisor?.department ? (matchProgram(collegePrograms, sheetAdvisor.department) ?? ownProgram) : null;
+  const defaultProgram = (req.body.program_id ? db.prepare('SELECT * FROM programs WHERE id = ?').get(Number(req.body.program_id))
+    : req.user.role === 'assistant' ? collegePrograms.find((p) => p.id === req.user.program_id) ?? null
+      : collegePrograms.length === 1 ? collegePrograms[0] : null) ?? advisorProgram ?? ownProgram;
+  // A row naming the same department as the advisor block belongs to the advisor's program, even when the
+  // university's department name differs from the program's name here ("Health Informatics" for HIMT).
+  const sameAsAdvisor = (v) => advisorProgram && norm(v) && norm(v) === norm(sheetAdvisor.department);
+
   const dryRun = req.body.dry_run === 'true' || req.body.dry_run === true;
-  const summary = { total: parsed.rows.length, created: 0, updated: 0, skipped: 0, errors: [], dry_run: dryRun };
+  const summary = {
+    total: parsed.rows.length, created: 0, updated: 0, skipped: 0, errors: [], dry_run: dryRun, warnings,
+    advisor: { id: faculty.id, name: faculty.name, email: faculty.email },
+    sheet_advisor: sheetAdvisor ? {
+      email: sheetAdvisor.email ?? null, college: sheetAdvisor.college ?? null, department: sheetAdvisor.department ?? null,
+      current_term: sheetAdvisor.current_term ?? null, program: advisorProgram ? advisorProgram.code : null,
+    } : null,
+  };
   const seen = new Set();
 
   const findStudent = db.prepare('SELECT * FROM students WHERE student_no = ?');
@@ -550,11 +580,15 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
       seen.add(no.toLowerCase());
 
       const named = row.program || row.department;
-      const program = named ? matchProgram(collegePrograms, row.program, row.department) : defaultProgram;
+      const program = named
+        ? matchProgram(collegePrograms, row.program, row.department) ?? (sameAsAdvisor(row.department) || sameAsAdvisor(row.program) ? advisorProgram : null)
+        : defaultProgram;
       if (!program) {
-        fail(named
-          ? `"${named}" does not match a program in ${faculty.college_name || 'this college'}. Add it under Colleges and programs, or fix the name in the file`
-          : 'No Major or Program column, and this college has several programs. Add a Major column to the file');
+        fail(!ownProgram && sheetAdvisor
+          ? `${faculty.name} has no program yet, and "${named || sheetAdvisor.department || 'this department'}" is not a program name here. Ask the college chairman to set ${faculty.name}'s program under Faculty, then upload again`
+          : named
+            ? `"${named}" does not match a program in ${faculty.college_name || 'this college'}. Add it under Colleges and programs, or fix the name in the file`
+            : 'No Major for this student, and the program could not be worked out. Choose the advisor\'s program under Faculty, or add a Major to the file');
         continue;
       }
       if (program.college_id !== faculty.college_id) { fail('Program is not in this college'); continue; }

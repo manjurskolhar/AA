@@ -57,6 +57,29 @@ const ALIASES = Object.fromEntries(
 
 const HEADER_SEARCH_ROWS = 40;
 
+// "Academic Advisor Info" block above the student table: label in one cell, value in the next.
+const ADVISOR_LABELS = Object.fromEntries(Object.entries({
+  id: ['ID', 'Advisor ID', 'Employee ID', 'الرقم', 'الرقم الوظيفي'],
+  name: ['Name', 'Advisor Name', 'الاسم', 'اسم المرشد'],
+  college: ['College', 'الكلية'],
+  department: ['Department', 'القسم'],
+  email: ['E-Mail', 'Email', 'البريد الإلكتروني', 'البريد الالكتروني'],
+  current_term: ['Current Term', 'الفصل الحالي'],
+  next_term: ['Next Term', 'الفصل القادم', 'الفصل التالي'],
+}).flatMap(([k, names]) => names.map((n) => [norm(n), k])));
+
+function readAdvisorBlock(rows) {
+  const info = {};
+  for (const { cells } of rows) {
+    const filled = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
+    if (filled.length < 1 || filled.length > 2) continue;
+    const key = ADVISOR_LABELS[norm(filled[0])];
+    if (key && !info[key] && filled[1]) info[key] = filled[1];
+  }
+  if (info.email && !/^[^\s@]+@[^\s@]+$/.test(info.email)) delete info.email;
+  return info.email || info.department ? info : null;
+}
+
 // ---------- Text decoding ----------
 
 const isUtf8 = (buf) => {
@@ -87,8 +110,13 @@ const decodeEntities = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) 
   }
   return ENTITIES[e.toLowerCase()] ?? m;
 });
-const htmlCellText = (html) => decodeEntities(html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, ''))
-  .replace(/\s+/g, ' ').trim();
+// A cell holding only an icon (such as the Status warning sign) is read from the image's alt or title text.
+const htmlCellText = (html) => {
+  const text = decodeEntities(html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+  if (text) return text;
+  const img = /<img\b[^>]*?\b(?:alt|title)\s*=\s*(["'])(.*?)\1/i.exec(html);
+  return img ? decodeEntities(img[2]).replace(/\s+/g, ' ').trim() : '';
+};
 
 /**
  * Rows of every table in an HTML page, in order. Many "Excel" exports from student information systems are HTML
@@ -436,7 +464,10 @@ export async function parseStudentSheet(buffer, filename = '', { requireName = t
       if (ALIASES[norm(obj.student_no)] === 'student_no') continue; // header repeated on a new page
       rows.push(obj);
     }
-    return { rows, hasProgramColumn: fields.includes('program') || fields.includes('department'), columns: fields };
+    return {
+      rows, hasProgramColumn: fields.includes('program') || fields.includes('department'), columns: fields,
+      advisor: readAdvisorBlock(grid.slice(0, at)),
+    };
   }
   throw new Error(requireName
     ? 'could not find the header row. The list needs at least a Student ID (or ID) column and a Name column.'

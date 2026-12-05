@@ -281,7 +281,7 @@ export function UploadStudentsScreen({ navigation }: any) {
           <Text style={styles.sub}>
             Upload the Students Information report as it comes from the university system: Excel, PDF or web page,
             in English or Arabic. ID and Name are needed; Major, Mobile, GPA, Earned Hours and Status are kept too.
-            Students already on your list are updated, not duplicated.
+            The advisor details at the top of the report are read too. Students already on your list are updated, not duplicated.
           </Text>
           <Text style={[styles.meta, { marginTop: 6 }]}>No report? Fill in the template instead.</Text>
           <Button title="Download template" icon="download-outline" variant="secondary" small style={{ alignSelf: 'flex-start', marginTop: 10 }}
@@ -290,7 +290,10 @@ export function UploadStudentsScreen({ navigation }: any) {
 
         {needsFaculty ? (
           <Step n={2} title="Choose the advisor">
-            <View style={{ marginTop: 8 }}><FacultyChooser value={facultyId} onChange={setFacultyId} /></View>
+            <Text style={styles.sub}>
+              Leave this empty for the university's advising report: its Academic Advisor Info names the advisor.
+            </Text>
+            <View style={{ marginTop: 8 }}><FacultyChooser value={facultyId} onChange={(id) => { setFacultyId(id === facultyId ? null : id); setPreview(null); }} /></View>
           </Step>
         ) : null}
 
@@ -302,12 +305,33 @@ export function UploadStudentsScreen({ navigation }: any) {
           <Text style={styles.sub}>Checking shows what will change before anything is saved.</Text>
           {file && !result ? (
             <Button title="Check file" icon="search-outline" variant="secondary" onPress={() => send(true)} loading={busy && !preview}
-              disabled={needsFaculty && !facultyId} style={{ marginTop: 10 }} />
+              style={{ marginTop: 10 }} />
           ) : null}
         </Step>
       </Card>
 
       <ErrorText text={error} />
+
+      {shown?.sheet_advisor || shown?.advisor ? (
+        <Card>
+          <Text style={styles.title}>Advisor</Text>
+          <Text style={styles.sub}>
+            {shown.advisor ? `${shown.advisor.name} (${shown.advisor.email})` : ''}
+          </Text>
+          {shown.sheet_advisor ? (
+            <Text style={[styles.meta, { marginTop: 4 }]}>
+              {[
+                'From the file:',
+                shown.sheet_advisor.department,
+                shown.sheet_advisor.college,
+                shown.sheet_advisor.current_term,
+                shown.sheet_advisor.program ? `students without a matching major go to ${shown.sheet_advisor.program}` : null,
+              ].filter(Boolean).join('  ·  ')}
+            </Text>
+          ) : null}
+          {(shown.warnings || []).map((w) => <Notice key={w} tone="warn">{w}</Notice>)}
+        </Card>
+      ) : null}
 
       {shown ? (
         <UploadSummaryCard title={result ? 'Import complete' : 'Check result'} errors={shown.errors} counts={[

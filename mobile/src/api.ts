@@ -132,6 +132,9 @@ export interface StudentDetail extends Student { cases: Case[]; contacts: Contac
 export interface UploadSummary {
   total: number; created: number; updated: number; skipped: number; dry_run: boolean;
   errors: { row: number; student_no: string; message: string }[];
+  warnings?: string[];
+  advisor?: { id: number; name: string; email: string };
+  sheet_advisor?: { email: string | null; college: string | null; department: string | null; current_term: string | null; program: string | null } | null;
 }
 export interface Dashboard {
   stats: { registrations_pending?: number; courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
