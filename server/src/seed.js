@@ -47,9 +47,9 @@ function seedDemo() {
     user('Dr. Reem Al-Qahtani', 'chairman.eng@university.edu', 'chairman', eng, null, '+966500000092');
     user('Dr. Sara Ahmed', 'assistant.cs@university.edu', 'assistant', ccis, cs, '+966500000101');
     user('Dr. Omar Khalid', 'assistant.ee@university.edu', 'assistant', eng, ee, '+966500000102');
-    const f1 = user('Dr. Faisal Noor', 'faisal@university.edu', 'faculty', ccis, null, '+966500000201');
-    const f2 = user('Dr. Huda Saleh', 'huda@university.edu', 'faculty', ccis, null, '+966500000202');
-    const f3 = user('Dr. Yusuf Ali', 'yusuf@university.edu', 'faculty', eng, null, '+966500000203');
+    const f1 = user('Dr. Faisal Noor', 'faisal@university.edu', 'faculty', ccis, cs, '+966500000201');
+    const f2 = user('Dr. Huda Saleh', 'huda@university.edu', 'faculty', ccis, is, '+966500000202');
+    const f3 = user('Dr. Yusuf Ali', 'yusuf@university.edu', 'faculty', eng, ee, '+966500000203');
 
     const s1 = student('441000101', 'Ahmed Hassan', cs, f1, '+966511111101');
     const s2 = student('441000102', 'Mona Ibrahim', cs, f1, '+966511111102');

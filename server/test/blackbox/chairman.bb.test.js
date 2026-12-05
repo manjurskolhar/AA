@@ -87,10 +87,15 @@ describe('college chairman: accounts', () => {
     const other = await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'X', email: 'x.ee@university.edu', password: 'Welcome2026a', role: 'assistant', program_id: P.EE.id } });
     assert.equal(other.status, 403);
   });
-  it('adds faculty only to their own college', async () => {
-    const r = await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'Dr. New', email: 'new.ccis@university.edu', password: 'Welcome2026a', role: 'faculty', college_id: C.eng.id } });
+  it('adds faculty to a program of their own college only', async () => {
+    const r = await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'Dr. New', email: 'new.ccis@university.edu', password: 'Welcome2026a', role: 'faculty', program_id: P.IS.id, college_id: C.eng.id } });
     assert.equal(r.status, 201);
     assert.equal(r.body.college_id, C.ccis.id);
+    assert.equal(r.body.program_id, P.IS.id);
+    const other = await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'Dr. X', email: 'x.ee.fac@university.edu', password: 'Welcome2026a', role: 'faculty', program_id: P.EE.id } });
+    assert.equal(other.status, 403);
+    const none = await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'Dr. Y', email: 'y.fac@university.edu', password: 'Welcome2026a', role: 'faculty' } });
+    assert.equal(none.status, 400);
   });
   it('cannot create chairmen or administrators', async () => {
     for (const role of ['chairman', 'admin']) {

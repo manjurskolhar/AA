@@ -152,6 +152,15 @@ for (const col of ['campus', 'major', 'department', 'earned_hours', 'gpa', 'acad
 }
 if (!caseCols.includes('course_id')) db.exec('ALTER TABLE cases ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL');
 
+// Every faculty member belongs to a program. Faculty added before that rule get the program of their advisees
+// when all of those are in one program of the faculty member's college; the rest are set by their chairman.
+db.exec(`UPDATE users SET program_id = (
+           SELECT MIN(s.program_id) FROM students s JOIN programs p ON p.id = s.program_id
+            WHERE s.faculty_id = users.id AND p.college_id IS users.college_id
+           HAVING COUNT(DISTINCT s.program_id) = 1
+              AND COUNT(*) = (SELECT COUNT(*) FROM students s2 WHERE s2.faculty_id = users.id))
+          WHERE role = 'faculty' AND program_id IS NULL`);
+
 // College chairmen: databases created before the role existed only allow admin, assistant and faculty in users.role.
 // SQLite cannot change a CHECK constraint, so the table is copied into one that allows 'chairman'.
 const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;

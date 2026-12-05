@@ -48,18 +48,18 @@ describe('role permissions', () => {
 });
 
 describe('adding faculty and assistant admins', () => {
-  it('the chairman adds a faculty member to a college; they must change the password at first sign-in', async () => {
-    const r = await api.call('POST', '/api/users', { token: T.chair, body: { name: 'Dr. New', email: 'new.faculty@university.edu', password: 'Welcome2026a', role: 'faculty', college_id: C.eng.id } });
+  it('the administrator adds a faculty member to a program; they must change the password at first sign-in', async () => {
+    const r = await api.call('POST', '/api/users', { token: T.chair, body: { name: 'Dr. New', email: 'new.faculty@university.edu', password: 'Welcome2026a', role: 'faculty', program_id: P.EE.id, college_id: C.ccis.id } });
     assert.equal(r.status, 201);
     assert.equal(r.body.college_id, C.eng.id);
-    assert.equal(r.body.program_id, null);
+    assert.equal(r.body.program_id, P.EE.id);
     const login = await api.login('new.faculty@university.edu', 'Welcome2026a');
     assert.equal(login.body.user.must_change_password, true);
   });
-  it('faculty need a college', async () => {
-    const r = await api.call('POST', '/api/users', { token: T.chair, body: { name: 'X', email: 'nocollege@university.edu', password: 'Welcome2026a', role: 'faculty' } });
+  it('faculty need a program', async () => {
+    const r = await api.call('POST', '/api/users', { token: T.chair, body: { name: 'X', email: 'nocollege@university.edu', password: 'Welcome2026a', role: 'faculty', college_id: C.ccis.id } });
     assert.equal(r.status, 400);
-    assert.match(r.body.error, /college/);
+    assert.match(r.body.error, /program/);
   });
   it('the chairman adds an assistant admin; the college comes from the chosen program', async () => {
     const r = await api.call('POST', '/api/users', { token: T.chair, body: { name: 'Asst IS', email: 'assistant.is@university.edu', password: 'Welcome2026a', role: 'assistant', program_id: P.IS.id, college_id: C.eng.id } });
@@ -72,27 +72,41 @@ describe('adding faculty and assistant admins', () => {
     assert.equal((await api.call('POST', '/api/users', { token: T.chair, body: { name: 'X', email: 'a2@university.edu', password: 'Welcome2026a', role: 'assistant', program_id: 9999 } })).status, 400);
   });
   it('rejects duplicate emails, unknown roles and weak temporary passwords', async () => {
-    const add = (body) => api.call('POST', '/api/users', { token: T.chair, body: { name: 'X', role: 'faculty', college_id: C.ccis.id, password: 'Welcome2026a', ...body } });
+    const add = (body) => api.call('POST', '/api/users', { token: T.chair, body: { name: 'X', role: 'faculty', program_id: P.CS.id, password: 'Welcome2026a', ...body } });
     assert.equal((await add({ email: 'faisal@university.edu' })).status, 409);
     assert.equal((await add({ email: 'r@university.edu', role: 'superuser' })).status, 400);
     assert.equal((await add({ email: 'w@university.edu', password: '12345678' })).status, 400);
   });
-  it('an assistant admin can add faculty only, always in their own college', async () => {
-    const r = await api.call('POST', '/api/users', { token: T.sara, body: { name: 'Dr. Via Sara', email: 'via.sara@university.edu', password: 'Welcome2026a', role: 'faculty', college_id: C.eng.id } });
+  it('an assistant admin can add faculty only, always in their own program', async () => {
+    const r = await api.call('POST', '/api/users', { token: T.sara, body: { name: 'Dr. Via Sara', email: 'via.sara@university.edu', password: 'Welcome2026a', role: 'faculty', college_id: C.eng.id, program_id: P.EE.id } });
     assert.equal(r.status, 201);
     assert.equal(r.body.college_id, C.ccis.id);
+    assert.equal(r.body.program_id, P.CS.id);
     const admin = await api.call('POST', '/api/users', { token: T.sara, body: { name: 'X', email: 'evil.admin@university.edu', password: 'Welcome2026a', role: 'admin' } });
     assert.equal(admin.status, 403);
     const asst = await api.call('POST', '/api/users', { token: T.sara, body: { name: 'X', email: 'evil.asst@university.edu', password: 'Welcome2026a', role: 'assistant', program_id: P.CS.id } });
     assert.equal(asst.status, 403);
   });
-  it('an assistant admin sees and edits only faculty in their college', async () => {
+  it('an assistant admin sees faculty in their college, and edits only those in their program', async () => {
     const list = (await api.call('GET', '/api/users', { token: T.sara })).body;
     assert.ok(list.length > 0);
     assert.ok(list.every((u) => u.role === 'faculty' && u.college_id === C.ccis.id));
     assert.equal((await api.call('PUT', `/api/users/${U.yusuf.id}`, { token: T.sara, body: { name: 'Hacked' } })).status, 403);
     assert.equal((await api.call('PUT', `/api/users/${U.chair.id}`, { token: T.sara, body: { password: 'Hacked2026a' } })).status, 403);
-    assert.equal((await api.call('PUT', `/api/users/${U.huda.id}`, { token: T.sara, body: { phone: '+966500000999' } })).status, 200);
+    assert.equal((await api.call('PUT', `/api/users/${U.faisal.id}`, { token: T.sara, body: { phone: '+966500000999' } })).status, 200);
+    assert.equal((await api.call('PUT', `/api/users/${U.huda.id}`, { token: T.sara, body: { phone: '+966500000999' } })).status, 403);
+  });
+  it('a chairman moves faculty between programs of their college only; an assistant cannot move them out', async () => {
+    const ccis = await api.tokenFor('chairman.ccis@university.edu');
+    const moved = await api.call('PUT', `/api/users/${U.huda.id}`, { token: ccis, body: { program_id: P.CS.id } });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.program_id, P.CS.id);
+    assert.equal((await api.call('PUT', `/api/users/${U.huda.id}`, { token: ccis, body: { program_id: P.EE.id } })).status, 403);
+    assert.equal((await api.call('PUT', `/api/users/${U.huda.id}`, { token: T.sara, body: { program_id: P.IS.id } })).status, 403);
+    assert.equal((await api.call('PUT', `/api/users/${U.huda.id}`, { token: ccis, body: { program_id: P.IS.id } })).status, 200);
+    assert.equal((await api.call('PUT', `/api/users/${U['assistant.cs'].id}`, { token: ccis, body: { program_id: P.IS.id } })).status, 400);
+    const audit = (await api.call('GET', '/api/audit?action=user_program_changed', { token: T.chair })).body;
+    assert.ok(audit.length >= 2);
   });
 });
 

@@ -228,6 +228,7 @@ app.get('/api/users', allow('admin', 'chairman', 'assistant'), (req, res) => {
   const where = ['u.pending = 0'];
   const params = [];
   if (req.query.role) { where.push('u.role = ?'); params.push(req.query.role); }
+  if (req.query.program_id) { where.push('u.program_id = ?'); params.push(Number(req.query.program_id)); }
   if (req.user.role === 'chairman') {
     where.push("u.role IN ('assistant', 'faculty') AND u.college_id = ?");
     params.push(req.user.college_id ?? -1);
@@ -236,7 +237,7 @@ app.get('/api/users', allow('admin', 'chairman', 'assistant'), (req, res) => {
     where.push("u.role = 'faculty' AND u.college_id = ?");
     params.push(req.user.college_id ?? -1);
   }
-  const rows = db.prepare(`${USER_SELECT} WHERE ${where.join(' AND ')} ORDER BY u.role, u.name`).all(...params);
+  const rows = db.prepare(`${USER_SELECT} WHERE ${where.join(' AND ')} ORDER BY u.role, p.name IS NULL DESC, p.name, u.name`).all(...params);
   res.json(rows.map((r) => ({ ...r, active: !!r.active })));
 });
 
@@ -252,14 +253,14 @@ app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => 
   if (req.user.role === 'assistant') {
     if (role !== 'faculty') throw new HttpError(403, 'Assistant chairmen can only add faculty');
     collegeId = req.user.college_id;
-    programId = null;
+    programId = req.user.program_id;
   }
   if (req.user.role === 'chairman') {
     if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A college chairman adds assistant chairmen and faculty only');
     collegeId = req.user.college_id;
   }
-  if (role === 'assistant') {
-    if (!programId) throw new HttpError(400, 'Choose the program this assistant chairman belongs to');
+  if (role === 'assistant' || role === 'faculty') {
+    if (!programId) throw new HttpError(400, `Choose the program this ${role === 'faculty' ? 'faculty member' : 'assistant chairman'} belongs to`);
     const prog = db.prepare('SELECT college_id FROM programs WHERE id = ?').get(programId);
     if (!prog) throw new HttpError(400, 'Unknown program');
     if (req.user.role === 'chairman' && prog.college_id !== req.user.college_id) throw new HttpError(403, 'That program is not in your college');
@@ -270,8 +271,6 @@ app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => 
     programId = null;
   }
   if (role === 'admin') { collegeId = null; programId = null; }
-  if (role === 'faculty' && !collegeId) throw new HttpError(400, 'Choose the college this faculty member belongs to');
-  if (role === 'faculty') programId = null;
 
   try {
     const r = db.prepare(`INSERT INTO users (name, email, phone, password_hash, role, college_id, program_id, must_change_password)
@@ -326,8 +325,18 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
   if (req.user.role === 'chairman' && (!['assistant', 'faculty'].includes(target.role) || target.college_id !== req.user.college_id)) {
     throw new HttpError(403, 'You can only manage assistant chairmen and faculty in your college');
   }
-  if (req.user.role === 'assistant' && (target.role !== 'faculty' || target.college_id !== req.user.college_id)) {
-    throw new HttpError(403, 'You can only manage faculty in your college');
+  if (req.user.role === 'assistant' && (target.role !== 'faculty' || target.college_id !== req.user.college_id
+      || (target.program_id != null && target.program_id !== req.user.program_id))) {
+    throw new HttpError(403, 'You can only manage faculty in your program');
+  }
+  // Moving a faculty member to another program: within the college for a chairman, to their own program for an assistant.
+  let newProgram = null;
+  if (req.body.program_id != null && Number(req.body.program_id) !== target.program_id) {
+    if (target.role !== 'faculty') throw new HttpError(400, 'Only a faculty member can be moved to another program here');
+    newProgram = db.prepare('SELECT id, college_id FROM programs WHERE id = ?').get(Number(req.body.program_id));
+    if (!newProgram) throw new HttpError(400, 'Unknown program');
+    if (req.user.role === 'chairman' && newProgram.college_id !== req.user.college_id) throw new HttpError(403, 'That program is not in your college');
+    if (req.user.role === 'assistant' && newProgram.id !== req.user.program_id) throw new HttpError(403, 'You can only add faculty to your own program');
   }
   if (target.id === req.user.id && req.body.active === false) throw new HttpError(400, 'You cannot deactivate yourself');
   const b = req.body;
@@ -339,6 +348,7 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
     db.prepare(`UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone), active = COALESCE(?, active)
                  WHERE id = ?`)
       .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
+    if (newProgram) db.prepare('UPDATE users SET program_id = ?, college_id = ? WHERE id = ?').run(newProgram.id, newProgram.college_id, target.id);
     if (b.password) {
       db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1 WHERE id = ?')
         .run(bcrypt.hashSync(String(b.password), 10), target.id);
@@ -346,6 +356,7 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
     if (b.active === false && target.active) db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(target.id);
   });
   if (b.password) audit(req, 'password_reset', 'user', target.id, target.email);
+  if (newProgram) audit(req, 'user_program_changed', 'user', target.id, `${target.email} program ${target.program_id ?? 'none'} -> ${newProgram.id}`);
   if (b.active === false && target.active) audit(req, 'user_deactivated', 'user', target.id, target.email);
   else if (b.active === true && !target.active) audit(req, 'user_reactivated', 'user', target.id, target.email);
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));

@@ -82,7 +82,7 @@ export function MoreScreen({ navigation }: any) {
           <Menu items={[
             { title: 'Programs', sub: 'Programs in your college', icon: 'business', onPress: go('Colleges') },
             { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
-            { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
+            { title: 'Faculty', sub: 'Advisors and course teachers, by program', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
           ]} />
         </>
@@ -119,6 +119,18 @@ export function MoreScreen({ navigation }: any) {
   );
 }
 
+const NO_PROGRAM = 'No program yet';
+/** Faculty listed under each program of the college; accounts without a program first, so they get one. */
+function groupByProgram(rows: User[], group: boolean): [string, User[]][] {
+  if (!group) return [['', rows]];
+  const map = new Map<string, User[]>();
+  for (const u of rows) {
+    const key = u.program_name || NO_PROGRAM;
+    map.set(key, [...(map.get(key) || []), u]);
+  }
+  return [...map].sort(([a], [b]) => (a === NO_PROGRAM ? -1 : b === NO_PROGRAM ? 1 : a.localeCompare(b)));
+}
+
 export function UsersScreen({ route, navigation }: any) {
   const role: Role = route.params?.role || 'faculty';
   const [q, setQ] = useState('');
@@ -131,13 +143,21 @@ export function UsersScreen({ route, navigation }: any) {
       {(list.data?.length || 0) > 6 ? <SearchBar value={q} onChangeText={setQ} placeholder="Search by name or email" /> : null}
       <ErrorText text={list.error} />
       {list.data?.length === 0 ? <Empty icon="people-outline" text="No accounts yet." /> : null}
-      {rows.map((u) => (
+      {groupByProgram(rows, role === 'faculty').map(([heading, group]) => (
+        <React.Fragment key={heading || 'all'}>
+          {heading ? <SectionTitle>{heading}</SectionTitle> : null}
+          {heading === NO_PROGRAM ? (
+            <Text style={[styles.hint, { marginTop: -4, marginBottom: 8 }]}>Open each one and choose their program.</Text>
+          ) : null}
+          {group.map((u) => (
         <ListItem key={u.id} onPress={() => navigation.navigate('UserForm', { role, user: u })}
           left={<Avatar name={u.name} tone={u.active ? 'primary' : 'muted'} />}
           title={u.name}
           subtitle={u.email}
-          meta={[u.program_name, u.college_name, role === 'faculty' ? `${u.student_count} advisee${u.student_count === 1 ? '' : 's'}` : null].filter(Boolean).join('  ·  ')}
+          meta={[role === 'faculty' ? null : u.program_name, u.college_name, role === 'faculty' ? `${u.student_count} advisee${u.student_count === 1 ? '' : 's'}` : null].filter(Boolean).join('  ·  ')}
           right={!u.active ? <Badge value="cancelled" label="Inactive" /> : undefined} />
+          ))}
+        </React.Fragment>
       ))}
     </Screen>
   );
@@ -163,7 +183,10 @@ export function UserFormScreen({ route, navigation }: any) {
     setError(null);
     try {
       if (existing) {
-        await api.put(`/users/${existing.id}`, { name: f.name, phone: f.phone, active, password: f.password || undefined });
+        await api.put(`/users/${existing.id}`, {
+          name: f.name, phone: f.phone, active, password: f.password || undefined,
+          program_id: role === 'faculty' && programId !== (existing.program_id ?? null) ? programId : undefined,
+        });
       } else {
         await api.post('/users', { ...f, role, college_id: collegeId, program_id: programId });
         notify('Account created', `Give ${f.name} the email and temporary password privately, not in a group chat. They will choose their own password at first sign-in.`);
@@ -174,6 +197,7 @@ export function UserFormScreen({ route, navigation }: any) {
 
   const programOptions = (programs.data || [])
     .filter((p) => !collegeId || p.college_id === collegeId)
+    .filter((p) => me?.role !== 'chairman' || p.college_id === me.college_id)
     .map((p) => ({ value: p.id, label: programLabel(p.code, p.name) }));
 
   return (
@@ -201,14 +225,20 @@ export function UserFormScreen({ route, navigation }: any) {
         <>
           <Choice label="College" options={(colleges.data || []).map((c) => ({ value: c.id, label: c.name }))}
             value={collegeId} onChange={(v) => { setCollegeId(v); setProgramId(null); }} />
-          {role === 'assistant' ? (
+          {role === 'assistant' || role === 'faculty' ? (
             collegeId ? <Choice label="Program" options={programOptions} value={programId} onChange={setProgramId} />
               : <Text style={[styles.hint, { marginTop: -8, marginBottom: 16 }]}>Choose a college to see its programs.</Text>
           ) : null}
         </>
       ) : null}
-      {!existing && me?.role === 'chairman' && role === 'assistant' ? (
+      {!existing && me?.role === 'chairman' && (role === 'assistant' || role === 'faculty') ? (
         <Choice label="Program" options={programOptions} value={programId} onChange={setProgramId} />
+      ) : null}
+      {existing && role === 'faculty' && lead ? (
+        <Choice label="Program" options={programOptions} value={programId} onChange={setProgramId} />
+      ) : null}
+      {!existing && me?.role === 'assistant' && role === 'faculty' ? (
+        <Text style={[styles.hint, { marginBottom: 16 }]}>They will be added to {me.program_name || 'your program'}.</Text>
       ) : null}
       {existing ? (
         <Card style={[styles.rowBetween, { marginVertical: 8 }] as any}>
@@ -220,7 +250,8 @@ export function UserFormScreen({ route, navigation }: any) {
         </Card>
       ) : null}
       <Button title={existing ? 'Save changes' : 'Create account'} icon="checkmark" onPress={save} loading={busy}
-        disabled={!f.name || !f.email || (!existing && !f.password)} style={{ marginTop: 8 }} />
+        disabled={!f.name || !f.email || (!existing && !f.password)
+          || (role === 'faculty' && lead && !programId) || (!existing && role === 'assistant' && !programId)} style={{ marginTop: 8 }} />
     </Screen>
   );
 }
