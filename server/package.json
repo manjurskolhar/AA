@@ -4,14 +4,15 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --no-warnings --test \"test/unit/*.test.js\" \"test/blackbox/*.test.js\"",
+    "test": "node --no-warnings --test \"test/unit/*.test.js\" \"test/blackbox/*.test.js\" \"test/acceptance/*.test.js\"",
     "test:unit": "node --no-warnings --test \"test/unit/*.test.js\"",
     "test:blackbox": "node --no-warnings --test \"test/blackbox/*.test.js\"",
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
     "backup": "node --no-warnings src/backup.js",
-    "restore": "node --no-warnings src/restore.js"
+    "restore": "node --no-warnings src/restore.js",
+    "test:acceptance": "node --no-warnings --test \"test/acceptance/*.test.js\""
   },
   "keywords": [],
   "author": "",
