@@ -3,7 +3,7 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import {
-  Card, Empty, ErrorText, Icon, Loading, SectionTitle, Text, colors, formatDate, styles, useLoad,
+  Card, Empty, ErrorText, Icon, Loading, SectionTitle, Text, programLabel, colors, formatDate, styles, useLoad,
 } from '../ui';
 
 export interface StatusCounts {
@@ -135,9 +135,9 @@ export function ProgramStatusScreen({ route, navigation }: any) {
   return (
     <List load={load} totalTitle={route.params?.collegeName ? `All programs` : undefined} empty="No programs in this college."
       render={(p) => (
-        <StatusCard key={p.id} title={`${p.code}  ·  ${p.name}`}
+        <StatusCard key={p.id} title={programLabel(p.code, p.name)}
           subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} c={p}
-          onPress={() => navigation.navigate('AdvisorStatus', { programId: p.id, programName: `${p.code}  ·  ${p.name}` })} />
+          onPress={() => navigation.navigate('AdvisorStatus', { programId: p.id, programName: programLabel(p.code, p.name) })} />
       )} />
   );
 }
@@ -158,7 +158,7 @@ function CollegeProgramsView({ load, advisors }: {
         const rows = (advisors.data || []).filter((a) => a.program_id === p.id);
         return (
           <View key={p.id} style={{ marginTop: 8 }}>
-            <SectionTitle>{`${p.code}  ·  ${p.name}`}</SectionTitle>
+            <SectionTitle>{programLabel(p.code, p.name)}</SectionTitle>
             <StatusCard title="Whole program" c={p}
               subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} />
             {rows.map((a) => (

@@ -486,6 +486,10 @@ export function ListItem({ title, subtitle, meta, left, right, onPress, style }:
 
 export const humanize = (s: string) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
+/** "CS  ·  Computer Science", or just the code when a program was named with its code. */
+export const programLabel = (code?: string | null, name?: string | null) =>
+  !name || !code || name.trim().toLowerCase() === code.trim().toLowerCase() ? (code || name || '') : `${code}  ·  ${name}`;
+
 export function formatDateTime(iso?: string | null) {
   if (!iso) return '';
   const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');

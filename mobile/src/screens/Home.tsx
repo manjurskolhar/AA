@@ -5,7 +5,7 @@ import { api, Appointment, Dashboard } from '../api';
 import { useAuth } from '../auth';
 import { AppointmentRow } from '../components';
 import {
-  Empty, ErrorText, Icon, IconName, LinkText, SectionTitle, Text, colors, font, styles, useDevice, useFrame, useLoad, Pressable, useBottomSpace
+  Empty, ErrorText, Icon, IconName, LinkText, programLabel, SectionTitle, Text, colors, font, styles, useDevice, useFrame, useLoad, Pressable, useBottomSpace
 } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
@@ -159,7 +159,7 @@ export default function HomeScreen({ navigation }: any) {
               {user?.role === 'admin' ? 'Status by college' : user?.role === 'chairman' ? 'Status by program' : 'Status by faculty advisor'}
             </SectionTitle>
             {status.data.map((r) => (
-              <StatusCard key={r.id ?? 'none'} title={r.code ? `${r.code}  ·  ${r.name}` : r.name} c={r}
+              <StatusCard key={r.id ?? 'none'} title={r.code ? programLabel(r.code, r.name) : r.name} c={r}
                 subtitle={r.programs != null ? `${r.programs} program${r.programs === 1 ? '' : 's'}` : undefined}
                 onPress={() => user?.role === 'admin'
                   ? navigation.navigate('ProgramStatus', { collegeId: r.id, collegeName: r.name })

@@ -4,7 +4,7 @@ import { api, AuditEntry, College, Program, Role, User } from '../api';
 import { useAuth } from '../auth';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, Icon, IconName, ListItem, Notice, ProfileHeader, Row, Screen,
-  SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, styles, useLoad, Pressable
+  SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, programLabel, styles, useLoad, Pressable
 } from '../ui';
 
 const ROLE_LABEL: Record<Role, string> = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
@@ -167,7 +167,7 @@ export function UserFormScreen({ route, navigation }: any) {
 
   const programOptions = (programs.data || [])
     .filter((p) => !collegeId || p.college_id === collegeId)
-    .map((p) => ({ value: p.id, label: `${p.code}  ·  ${p.name}` }));
+    .map((p) => ({ value: p.id, label: programLabel(p.code, p.name) }));
 
   return (
     <Screen>

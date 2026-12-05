@@ -6,7 +6,7 @@ import { useAuth } from '../auth';
 import { AppointmentRow, ContactButtons, STUDENT_LIST_TYPES, FilePickBox, UploadSummaryCard } from '../components';
 import {
   Avatar, Badge, Button, Card, Choice, Empty, ErrorText, Field, HeaderIcon, Icon, ListItem, Loading, Notice, ProfileHeader, Row, Screen,
-  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, styles, useLoad, useColumns, useFrame, Pressable, useBottomSpace
+  SearchBar, SectionTitle, Segmented, Step, Text, colors, confirm, formatDate, formatDateTime, humanize, notify, programLabel, styles, useLoad, useColumns, useFrame, Pressable, useBottomSpace
 } from '../ui';
 
 // ---------- List ----------
@@ -208,7 +208,7 @@ export function AddStudentScreen({ navigation }: any) {
 
   const programOptions = (programs.data || [])
     .filter((p) => user?.role !== 'assistant' || p.id === user.program_id)
-    .map((p) => ({ value: p.id, label: user?.role === 'admin' ? `${p.code}  ·  ${p.college_name}` : `${p.code}  ·  ${p.name}` }));
+    .map((p) => ({ value: p.id, label: user?.role === 'admin' ? `${p.code}  ·  ${p.college_name}` : programLabel(p.code, p.name) }));
 
   return (
     <Screen>
