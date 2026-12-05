@@ -26,6 +26,22 @@ export function signToken(user) {
   return jwt.sign({ sub: user.id, role: user.role, ver: user.token_version ?? 0 }, SECRET, { expiresIn: TOKEN_TTL });
 }
 
+// A link that downloads one report for two minutes, so a phone browser can open it without the sign-in header.
+export function signDownload(user, payload) {
+  return jwt.sign({ sub: user.id, ver: user.token_version ?? 0, dl: payload }, SECRET, { expiresIn: '2m' });
+}
+
+export function verifyDownload(token) {
+  try {
+    const p = jwt.verify(token, SECRET);
+    const user = p.dl && loadUser(p.sub);
+    if (!user || !user.active || (p.ver ?? 0) !== user.token_version) return null;
+    return { user, payload: p.dl };
+  } catch {
+    return null;
+  }
+}
+
 export function publicUser(u) {
   if (!u) return null;
   const { password_hash, token_version, ...rest } = u;

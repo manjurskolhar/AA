@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, tx } from './db.js';
-import { HttpError, signToken, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
+import { HttpError, signToken, signDownload, verifyDownload, publicUser, loadUser, requireAuth, allow, studentScope } from './auth.js';
+import { programReport, collegeWorkbook, periodDays } from './reports.js';
 import { parseStudentSheet, buildTemplate, buildRosterTemplate, norm } from './excel.js';
 import { ensureAdmin } from './seed.js';
 import {
@@ -68,6 +69,22 @@ app.get('/api/public/template', h(async (req, res) => {
   const buf = await buildTemplate(programs);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="student-list-template.xlsx"');
+  res.send(Buffer.from(buf));
+}));
+
+app.get('/api/public/report/:token', h(async (req, res) => {
+  const link = verifyDownload(req.params.token);
+  if (!link || !['admin', 'chairman', 'assistant'].includes(link.user.role)) throw new HttpError(401, 'This download link has expired. Open the report again.');
+  const { programId, collegeId, days } = link.payload;
+  const programs = reportPrograms(link.user, { collegeId: link.user.role === 'chairman' ? link.user.college_id : collegeId, programId });
+  if (!programs.length) throw new HttpError(404, 'Program not found');
+  const college = db.prepare('SELECT id, name FROM colleges WHERE id = ?').get(programs[0].college_id);
+  const buf = await collegeWorkbook(college, programs.map((p) => p.id), days);
+  const slug = (programId ? db.prepare('SELECT code FROM programs WHERE id = ?').get(programId).code : college.name)
+    .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="advising-report-${slug}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+  res.setHeader('Cache-Control', 'no-store');
   res.send(Buffer.from(buf));
 }));
 
@@ -923,6 +940,36 @@ app.get('/api/reports/advisors', allow('admin', 'chairman', 'assistant'), h((req
     .all(collegeId || programId);
   res.json(rows);
 }));
+
+// Which programs a user may see reports for: the Advising Unit all, a chairman their college, an assistant their program.
+function reportPrograms(user, { collegeId, programId } = {}) {
+  const where = [];
+  const params = [];
+  if (user.role === 'chairman') { where.push('college_id = ?'); params.push(user.college_id ?? -1); }
+  if (user.role === 'assistant') { where.push('id = ?'); params.push(user.program_id ?? -1); }
+  if (collegeId) { where.push('college_id = ?'); params.push(collegeId); }
+  if (programId) { where.push('id = ?'); params.push(programId); }
+  return db.prepare(`SELECT id, college_id FROM programs ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY name`).all(...params);
+}
+
+app.get('/api/reports/program/:id', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  if (!reportPrograms(req.user, { programId: Number(req.params.id) || -1 }).length) throw new HttpError(404, 'Program not found');
+  res.json(programReport(Number(req.params.id), periodDays(req.query.days)));
+});
+
+// Returns a two-minute link to an Excel report: a whole college (one sheet per program) or one program.
+app.post('/api/reports/export', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const programId = Number(req.body.program_id) || 0;
+  let collegeId = Number(req.body.college_id) || 0;
+  if (req.user.role === 'chairman') collegeId = req.user.college_id ?? -1;
+  if (req.user.role === 'assistant') collegeId = 0;
+  if (!programId && !collegeId && req.user.role !== 'assistant') throw new HttpError(400, 'Choose a college or program');
+  const programs = reportPrograms(req.user, { collegeId, programId });
+  if (!programs.length) throw new HttpError(404, 'Program not found');
+  const days = periodDays(req.body.days);
+  audit(req, 'report_exported', programId ? 'program' : 'college', programId || collegeId, days ? `last ${days} days` : 'all time');
+  res.json({ url: `/api/public/report/${signDownload(req.user, { programId, collegeId, days })}` });
+});
 
 // ---------- Dashboard ----------
 app.get('/api/dashboard', (req, res) => {

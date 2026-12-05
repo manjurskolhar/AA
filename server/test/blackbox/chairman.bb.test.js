@@ -122,3 +122,69 @@ describe('the Advising Unit administrator and chairmen', () => {
     assert.ok(all.length >= 3);
   });
 });
+
+describe('program report', () => {
+  it("gives a chairman their college's programs, with totals that add up and no student identity", async () => {
+    const programs = (await api.call('GET', '/api/reports/programs', { token: T.ccis })).body;
+    for (const p of programs) {
+      const r = await api.call('GET', `/api/reports/program/${p.id}`, { token: T.ccis });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const { summary: s } = r.body;
+      assert.equal(s.total, p.total);
+      assert.equal(s.completed, p.resolved);
+      assert.equal(s.left, p.open + p.scheduled);
+      assert.equal(s.students, p.students);
+      assert.equal(sum(r.body.by_advisor, 'total'), s.total);
+      assert.equal(sum(r.body.by_advisor, 'advisees'), s.students);
+      assert.equal(sum(r.body.by_reason, 'total'), s.total);
+      assert.equal(sum(r.body.by_academic_status, 'students'), s.students);
+      assert.equal(sum(r.body.by_gpa, 'students'), s.students);
+      assert.equal(sum(r.body.by_level, 'total'), s.total);
+      const students = (await api.call('GET', '/api/students', { token: T.faisal })).body;
+      const text = JSON.stringify(r.body);
+      for (const st of students) assert.ok(!text.includes(st.student_no) && !text.includes(st.name), 'student identity leaked');
+    }
+  });
+  it("refuses another college's program, and an assistant chairman another program", async () => {
+    assert.equal((await api.call('GET', `/api/reports/program/${P.EE.id}`, { token: T.ccis })).status, 404);
+    const sara = await api.tokenFor('assistant.cs@university.edu');
+    assert.equal((await api.call('GET', `/api/reports/program/${P.CS.id}`, { token: sara })).status, 200);
+    assert.equal((await api.call('GET', `/api/reports/program/${P.IS.id}`, { token: sara })).status, 404);
+    assert.equal((await api.call('GET', `/api/reports/program/${P.CS.id}`, { token: T.faisal })).status, 403);
+  });
+  it('limits concerns to the chosen period', async () => {
+    const all = (await api.call('GET', `/api/reports/program/${P.CS.id}`, { token: T.ccis })).body;
+    const recent = (await api.call('GET', `/api/reports/program/${P.CS.id}?days=30`, { token: T.ccis })).body;
+    assert.equal(recent.period_days, 30);
+    assert.ok(recent.summary.total <= all.summary.total);
+    assert.equal(recent.summary.students, all.summary.students);
+    assert.equal((await api.call('GET', `/api/reports/program/${P.CS.id}?days=7';--`, { token: T.ccis })).body.period_days, 0);
+  });
+  it('downloads the college report as Excel from a short-lived link, for their own college only', async () => {
+    const link = await api.call('POST', '/api/reports/export', { token: T.ccis, body: { college_id: C.eng.id, days: 90 } });
+    assert.equal(link.status, 200, JSON.stringify(link.body));
+    const file = await api.call('GET', link.body.url);
+    assert.equal(file.status, 200);
+    assert.match(file.headers.get('content-disposition'), /advising-report-.*\.xlsx/);
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file.body);
+    const names = wb.worksheets.map((w) => w.name);
+    assert.deepEqual(names.sort(), ['CS', 'College summary', 'IS']);
+    const cells = [];
+    wb.eachSheet((ws) => ws.eachRow((row) => row.eachCell((c) => cells.push(String(c.value)))));
+    const students = (await api.call('GET', '/api/students', { token: T.faisal })).body;
+    for (const st of students) assert.ok(!cells.includes(st.student_no) && !cells.includes(st.name), 'student identity in Excel');
+    assert.equal((await api.call('GET', link.body.url.slice(0, -3) + 'abc')).status, 401);
+    assert.equal((await api.call('POST', '/api/reports/export', { token: T.faisal, body: { program_id: P.CS.id } })).status, 403);
+    assert.equal((await api.call('POST', '/api/reports/export', { token: T.ccis, body: { program_id: P.EE.id } })).status, 404);
+  });
+  it('a download link stops working once the account is signed out everywhere', async () => {
+    const tok = await api.tokenFor('chairman.eng@university.edu');
+    const link = (await api.call('POST', '/api/reports/export', { token: tok, body: {} })).body;
+    assert.ok(link.url);
+    await api.call('PUT', `/api/users/${U['chairman.eng'].id}`, { token: T.admin, body: { active: false } });
+    assert.equal((await api.call('GET', link.url)).status, 401);
+    await api.call('PUT', `/api/users/${U['chairman.eng'].id}`, { token: T.admin, body: { active: true } });
+  });
+});

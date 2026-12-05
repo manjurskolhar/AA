@@ -2,8 +2,9 @@ import React from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { downloadReport } from './ProgramReport';
 import {
-  Card, Empty, ErrorText, Icon, Loading, SectionTitle, Text, programLabel, colors, formatDate, styles, useLoad,
+  Button, Card, Empty, ErrorText, Icon, LinkText, Loading, SectionTitle, Text, programLabel, colors, formatDate, styles, useLoad,
 } from '../ui';
 
 export interface StatusCounts {
@@ -82,13 +83,14 @@ function sum(rows: StatusCounts[]): StatusCounts {
   return z;
 }
 
-function List<T extends StatusCounts>({ load, render, empty, totalTitle }: {
-  load: ReturnType<typeof useLoad<T[]>>; render: (r: T) => React.ReactNode; empty: string; totalTitle?: string;
+function List<T extends StatusCounts>({ load, render, empty, totalTitle, header }: {
+  load: ReturnType<typeof useLoad<T[]>>; render: (r: T) => React.ReactNode; empty: string; totalTitle?: string; header?: React.ReactNode;
 }) {
   if (!load.data) return load.error ? <View style={{ padding: 16 }}><ErrorText text={load.error} /></View> : <Loading />;
   return (
     <ScrollView style={styles.screenBg} contentContainerStyle={styles.screenContent}
       refreshControl={<RefreshControl refreshing={load.loading} onRefresh={load.reload} />}>
+      {header}
       {totalTitle && load.data.length > 1 ? (
         <View style={{ marginBottom: 6 }}>
           <StatusCard title={totalTitle} c={sum(load.data)} />
@@ -131,7 +133,7 @@ export function ProgramStatusScreen({ route, navigation }: any) {
       ? api.get<AdvisorStatus[]>(`/reports/advisors?college_id=${collegeId}`) : Promise.resolve([]),
     [collegeId, user?.role],
   );
-  if (user?.role === 'admin' || user?.role === 'chairman') return <CollegeProgramsView load={load} advisors={advisors} />;
+  if (user?.role === 'admin' || user?.role === 'chairman') return <CollegeProgramsView load={load} advisors={advisors} navigation={navigation} collegeId={collegeId} />;
   return (
     <List load={load} totalTitle={route.params?.collegeName ? `All programs` : undefined} empty="No programs in this college."
       render={(p) => (
@@ -143,9 +145,10 @@ export function ProgramStatusScreen({ route, navigation }: any) {
 }
 
 /** Chairman: each program of a college, and under it every faculty advisor's completed and remaining advising. */
-function CollegeProgramsView({ load, advisors }: {
-  load: ReturnType<typeof useLoad<ProgramStatus[]>>; advisors: ReturnType<typeof useLoad<AdvisorStatus[]>>;
+function CollegeProgramsView({ load, advisors, navigation, collegeId }: {
+  load: ReturnType<typeof useLoad<ProgramStatus[]>>; advisors: ReturnType<typeof useLoad<AdvisorStatus[]>>; navigation: any; collegeId?: number;
 }) {
+  const [downloading, setDownloading] = React.useState(false);
   if (!load.data) return load.error ? <View style={{ padding: 16 }}><ErrorText text={load.error} /></View> : <Loading />;
   const reload = () => { load.reload(); advisors.reload(); };
   return (
@@ -153,13 +156,19 @@ function CollegeProgramsView({ load, advisors }: {
       refreshControl={<RefreshControl refreshing={load.loading || advisors.loading} onRefresh={reload} />}>
       <ErrorText text={advisors.error} />
       {load.data.length > 1 ? <StatusCard title="All programs" c={sum(load.data)} /> : null}
+      {load.data.length && collegeId ? (
+        <Button small variant="secondary" icon="download-outline" title="Download college report (Excel)" loading={downloading}
+          style={{ alignSelf: 'flex-start', marginTop: 4 }}
+          onPress={async () => { setDownloading(true); await downloadReport({ college_id: collegeId }); setDownloading(false); }} />
+      ) : null}
       {load.data.length === 0 ? <Empty text="No programs in this college." /> : null}
       {load.data.map((p) => {
         const rows = (advisors.data || []).filter((a) => a.program_id === p.id);
+        const openReport = () => navigation.navigate('ProgramReport', { programId: p.id, programName: programLabel(p.code, p.name) });
         return (
           <View key={p.id} style={{ marginTop: 8 }}>
-            <SectionTitle>{programLabel(p.code, p.name)}</SectionTitle>
-            <StatusCard title="Whole program" c={p}
+            <SectionTitle right={<LinkText title="Full report" onPress={openReport} />}>{programLabel(p.code, p.name)}</SectionTitle>
+            <StatusCard title="Whole program" c={p} onPress={openReport}
               subtitle={`${p.advisors} advisor${p.advisors === 1 ? '' : 's'}${p.assistant_name ? `, assistant: ${p.assistant_name}` : ''}`} />
             {rows.map((a) => (
               <StatusCard key={a.id ?? 'none'} title={a.name} c={a}
@@ -180,6 +189,10 @@ export function AdvisorStatusScreen({ route, navigation }: any) {
   const load = useLoad(() => api.get<AdvisorStatus[]>(`/reports/advisors?program_id=${programId}`), [programId]);
   return (
     <List load={load} totalTitle="Whole program" empty="No students in this program yet."
+      header={programId ? (
+        <Button small variant="secondary" icon="stats-chart" title="Full program report" style={{ alignSelf: 'flex-start', marginBottom: 8 }}
+          onPress={() => navigation.navigate('ProgramReport', { programId, programName: route.params?.programName })} />
+      ) : null}
       render={(a) => (
         <StatusCard key={a.id ?? 'none'} title={a.name}
           subtitle={a.oldest_open ? `Oldest waiting since ${formatDate(a.oldest_open)}` : undefined} c={a}
