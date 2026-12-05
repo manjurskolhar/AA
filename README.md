@@ -97,6 +97,13 @@ npx expo start
   stays locked until the college chairman, the program's assistant chairman or the Advising Unit approves it (Manage > Faculty
   registrations; Home shows a banner while any are waiting). Set `REGISTER_EMAIL_DOMAINS=kfu.edu.sa` (comma-separated) to accept
   university email addresses only.
+- Forgot password: "Forgot password?" on the sign-in page sends a request to whoever may reset that person's password
+  (faculty: their college chairman or program's Assistant Chairman; Assistant Chairmen and chairmen: their chairman or
+  the Academic Advising Unit). They see it under Manage > Password reset requests and on Home, check it is really the
+  person, and set a temporary password. The page answers the same for unknown emails.
+- If nobody in the app can reset an account (for example the only Academic Advising Unit account), run on the server
+  computer: `npm run reset-password -- admin@university.edu`. It prints a temporary password once; the person must
+  choose their own at sign-in. Keep a second Academic Advising Unit account so this is rarely needed.
 - `npm run seed` adds demo accounts (assistant admins and faculty listed in `server/src/seed.js`, password `DEMO_PASSWORD` there).
 
 ## Tests

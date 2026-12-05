@@ -12,7 +12,8 @@
     "seed": "node src/seed.js",
     "backup": "node --no-warnings src/backup.js",
     "restore": "node --no-warnings src/restore.js",
-    "test:acceptance": "node --no-warnings --test \"test/acceptance/*.test.js\""
+    "test:acceptance": "node --no-warnings --test \"test/acceptance/*.test.js\"",
+    "reset-password": "node --no-warnings src/reset-password.js"
   },
   "keywords": [],
   "author": "",

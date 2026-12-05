@@ -141,3 +141,103 @@ export function RegistrationsScreen() {
     </ScrollView>
   );
 }
+
+/** "Forgot password?": asks the person's chairman or Assistant Chairman to reset it. */
+export function ForgotPasswordScreen({ navigation }: any) {
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const submit = async () => {
+    if (!email.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.post<{ message: string }>('/public/forgot-password', { email: email.trim() });
+      setDone(r.message);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.primary }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }} keyboardShouldPersistTaps="handled">
+        <View style={{ maxWidth: 440, width: '100%', alignSelf: 'center' }}>
+          <Text style={{ color: '#fff', fontSize: 26, fontFamily: font.serif, marginBottom: 20, textAlign: 'center' }}>Forgot password</Text>
+          <View style={[styles.card, { padding: 24, borderRadius: 16, borderWidth: 0 }]}>
+            {done ? (
+              <>
+                <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                  <Icon name="mail-unread-outline" size={40} color={colors.primary} />
+                </View>
+                <Text style={{ fontSize: 18, fontWeight: '600', textAlign: 'center' }}>Request sent</Text>
+                <Text style={[styles.sub, { textAlign: 'center', marginTop: 6, marginBottom: 18 }]}>{done}</Text>
+                <Button title="Back to sign in" onPress={() => navigation.goBack()} />
+              </>
+            ) : (
+              <>
+                <Text style={[styles.sub, { marginBottom: 16 }]}>
+                  Enter your university email. Your college chairman or Assistant Chairman will be asked to reset your password
+                  and give you a temporary one. The Academic Advising Unit handles requests from chairmen.
+                </Text>
+                <ErrorText text={error} />
+                <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email"
+                  keyboardType="email-address" placeholder="name@university.edu" onSubmitEditing={submit} />
+                <Button title="Ask for a password reset" onPress={submit} loading={busy} disabled={!email.trim()} />
+                <Button title="Back to sign in" variant="ghost" onPress={() => navigation.goBack()} style={{ marginTop: 8 }} />
+              </>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+/** People who asked for a password reset, for whoever may reset it. */
+export function PasswordRequestsScreen({ navigation }: any) {
+  const load = useLoad(() => api.get<(User & { reset_requested_at: string })[]>('/password-requests'));
+  const dismiss = async (u: User) => {
+    if (!(await confirm('Dismiss request', `Dismiss ${u.name}'s request without resetting the password?`, 'Dismiss'))) return;
+    try {
+      await api.post(`/password-requests/${u.id}/dismiss`);
+      load.reload();
+    } catch (e: any) {
+      notify('Could not dismiss', e.message);
+    }
+  };
+  if (!load.data) return load.error ? <View style={{ padding: 16 }}><ErrorText text={load.error} /></View> : <Loading />;
+  return (
+    <ScrollView style={styles.screenBg} contentContainerStyle={styles.screenContent}>
+      <Notice title="Check it is really them">
+        Confirm the request with the person (by phone or in person) before resetting. Give them the temporary password privately;
+        they choose their own when they sign in.
+      </Notice>
+      {load.data.length === 0 ? <Empty text="No password reset requests." icon="key-outline" /> : null}
+      {load.data.map((u) => (
+        <Card key={u.id}>
+          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+            <Avatar name={u.name} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>{u.name}</Text>
+              <Text style={styles.sub}>{[u.email, u.phone].filter(Boolean).join('  ·  ')}</Text>
+              <Text style={[styles.sub, { marginTop: 2 }]}>
+                {[ROLE_NAMES[u.role], u.program_name || u.college_name, `asked ${formatDate(u.reset_requested_at)}`].filter(Boolean).join('  ·  ')}
+              </Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <Button small icon="key-outline" title="Reset password" onPress={() => navigation.navigate('UserForm', { role: u.role, user: u })} />
+            <Button small variant="secondary" title="Dismiss" onPress={() => dismiss(u)} />
+          </View>
+        </Card>
+      ))}
+    </ScrollView>
+  );
+}
+
+const ROLE_NAMES: Record<string, string> = {
+  admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty',
+};

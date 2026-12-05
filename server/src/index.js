@@ -58,6 +58,7 @@ app.post('/api/auth/login', rateLimit({ windowMs: 60_000, max: 20, message: 'Too
   if (row.pending) throw new HttpError(403, 'Your registration is waiting for approval by your college chairman or assistant chairman');
   if (!row.active) throw new HttpError(403, 'This account has been deactivated');
   clearLoginFailures(email);
+  db.prepare('UPDATE users SET reset_requested_at = NULL WHERE id = ? AND reset_requested_at IS NOT NULL').run(row.id);
   const user = loadUser(row.id);
   audit(req, 'login', 'user', user.id, null, user);
   res.json({ token: signToken(user), user: publicUser(user) });
@@ -122,6 +123,20 @@ app.post('/api/public/register', rateLimit({ windowMs: 60_000, max: 5, message: 
     throw e;
   }
   res.status(201).json({ ok: true, message: 'You can sign in once your college chairman or assistant chairman approves it.' });
+}));
+
+// "Forgot password?" on the sign-in page. The answer is the same whether or not the email has an account, so it
+// cannot be used to find out who is registered. The request appears for whoever may reset that person's password.
+const FORGOT_MESSAGE = 'If this email has an account, your college chairman or Assistant Chairman has been asked to reset your password. They will give you a temporary password; you choose your own when you sign in.';
+app.post('/api/public/forgot-password', rateLimit({ windowMs: 60_000, max: 5, message: 'Too many requests from this device, wait a minute' }), h((req, res) => {
+  required(req.body, 'email');
+  const email = str(req.body.email, 200);
+  const u = db.prepare('SELECT id, name, role, email, reset_requested_at FROM users WHERE email = ? AND active = 1 AND pending = 0').get(email);
+  if (u && !u.reset_requested_at) {
+    db.prepare("UPDATE users SET reset_requested_at = datetime('now') WHERE id = ?").run(u.id);
+    audit(req, 'password_reset_requested', 'user', u.id, u.email, null);
+  }
+  res.json({ ok: true, message: FORGOT_MESSAGE });
 }));
 
 app.get('/api/public/roster-template', h(async (_req, res) => {
@@ -358,6 +373,32 @@ app.post('/api/registrations/:id/decline', allow('admin', 'chairman', 'assistant
   res.json({ ok: true });
 });
 
+// Password reset requests the user may act on: the same people they may reset a password for.
+function resetScope(user) {
+  if (user.role === 'chairman') return { sql: "u.role IN ('assistant', 'faculty') AND u.college_id = ?", params: [user.college_id ?? -1] };
+  if (user.role === 'assistant') {
+    return { sql: "u.role = 'faculty' AND u.college_id = ? AND (u.program_id IS NULL OR u.program_id = ?)", params: [user.college_id ?? -1, user.program_id ?? -1] };
+  }
+  return { sql: 'u.id != ?', params: [user.id] };
+}
+
+app.get('/api/password-requests', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const scope = resetScope(req.user);
+  const select = USER_SELECT.replace('u.created_at,', 'u.created_at, u.reset_requested_at,');
+  res.json(db.prepare(`${select} WHERE u.reset_requested_at IS NOT NULL AND u.pending = 0 AND ${scope.sql} ORDER BY u.reset_requested_at`)
+    .all(...scope.params).map((r) => ({ ...r, active: !!r.active })));
+});
+
+// Clears a request without resetting, for example when the person has remembered or did not ask.
+app.post('/api/password-requests/:id/dismiss', allow('admin', 'chairman', 'assistant'), (req, res) => {
+  const scope = resetScope(req.user);
+  const u = db.prepare(`SELECT u.* FROM users u WHERE u.id = ? AND u.reset_requested_at IS NOT NULL AND ${scope.sql}`).get(Number(req.params.id), ...scope.params);
+  if (!u) throw new HttpError(404, 'Request not found or already handled');
+  db.prepare('UPDATE users SET reset_requested_at = NULL WHERE id = ?').run(u.id);
+  audit(req, 'password_reset_dismissed', 'user', u.id, u.email);
+  res.json({ ok: true });
+});
+
 app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ? AND pending = 0').get(req.params.id);
   if (!target) throw new HttpError(404, 'User not found');
@@ -389,12 +430,15 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
       .run(str(b.name, 200), str(b.phone, 40), b.active == null ? null : b.active ? 1 : 0, target.id);
     if (newProgram) db.prepare('UPDATE users SET program_id = ?, college_id = ? WHERE id = ?').run(newProgram.id, newProgram.college_id, target.id);
     if (b.password) {
-      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1 WHERE id = ?')
+      db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, token_version = token_version + 1, reset_requested_at = NULL WHERE id = ?')
         .run(bcrypt.hashSync(String(b.password), 10), target.id);
     }
     if (b.active === false && target.active) db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(target.id);
   });
-  if (b.password) audit(req, 'password_reset', 'user', target.id, target.email);
+  if (b.password) {
+    clearLoginFailures(target.email);
+    audit(req, 'password_reset', 'user', target.id, target.email);
+  }
   if (newProgram) audit(req, 'user_program_changed', 'user', target.id, `${target.email} program ${target.program_id ?? 'none'} -> ${newProgram.id}`);
   if (b.active === false && target.active) audit(req, 'user_deactivated', 'user', target.id, target.email);
   else if (b.active === true && !target.active) audit(req, 'user_reactivated', 'user', target.id, target.email);
@@ -1134,6 +1178,10 @@ app.get('/api/dashboard', (req, res) => {
 
   const regScope = registrationScope(req.user);
   const stats = {
+    password_requests: req.user.role === 'faculty' ? 0 : (() => {
+      const rs = resetScope(req.user);
+      return db.prepare(`SELECT COUNT(*) n FROM users u WHERE u.reset_requested_at IS NOT NULL AND u.pending = 0 AND ${rs.sql}`).get(...rs.params).n;
+    })(),
     registrations_pending: req.user.role === 'faculty' ? 0
       : db.prepare(`SELECT COUNT(*) n FROM users u WHERE u.pending = 1 AND ${regScope.sql}`).get(...regScope.params).n,
     courses: db.prepare('SELECT COUNT(*) n FROM courses WHERE teacher_id = ?').get(req.user.id).n,

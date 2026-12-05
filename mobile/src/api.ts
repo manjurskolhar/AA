@@ -137,7 +137,7 @@ export interface UploadSummary {
   sheet_advisor?: { email: string | null; college: string | null; department: string | null; current_term: string | null; program: string | null } | null;
 }
 export interface Dashboard {
-  stats: { registrations_pending?: number; courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
+  stats: { password_requests?: number; registrations_pending?: number; courses: number; raised_active: number; students: number; open_cases: number; scheduled_cases: number; resolved_cases: number; upcoming_appointments: number; completed_this_month: number };
   breakdown: { id: number; label: string; students: number; active_cases: number }[];
 }
 export interface Course {

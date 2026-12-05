@@ -144,6 +144,8 @@ if (!userCols.includes('must_change_password')) db.exec('ALTER TABLE users ADD C
 // Bumped on password change/reset/deactivation so existing sign-ins stop working.
 // Faculty who registered themselves wait (inactive) until their college chairman or assistant chairman approves them.
 if (!userCols.includes('pending')) db.exec('ALTER TABLE users ADD COLUMN pending INTEGER NOT NULL DEFAULT 0');
+// Set when someone asks for a password reset from the sign-in page; cleared by a reset or a successful sign-in.
+if (!userCols.includes('reset_requested_at')) db.exec('ALTER TABLE users ADD COLUMN reset_requested_at TEXT');
 if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 // Other names a program goes by in university lists ("Health Informatics" for HIMT), comma-separated.
 const programCols = db.prepare('PRAGMA table_info(programs)').all().map((c) => c.name);

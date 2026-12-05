@@ -55,6 +55,7 @@ export default function LoginScreen({ navigation }: any) {
             <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password"
               onSubmitEditing={submit} placeholder="Enter your password" />
             <Button title="Sign in" onPress={submit} loading={busy} disabled={!email || !password} style={{ marginTop: 4 }} />
+            <Button title="Forgot password?" variant="ghost" small onPress={() => navigation.navigate('ForgotPassword')} style={{ marginTop: 6, alignSelf: 'center' }} />
             <View style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 20, paddingTop: 16, alignItems: 'center' }}>
               <Text style={styles.sub}>Faculty member without an account?</Text>
               <Button title="Register as faculty" variant="ghost" small icon="person-add-outline" onPress={() => navigation.navigate('Register')} style={{ marginTop: 4 }} />

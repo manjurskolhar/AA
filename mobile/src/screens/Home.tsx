@@ -95,6 +95,16 @@ export default function HomeScreen({ navigation }: any) {
 
       <View style={[styles.screenContent, frame, { marginTop: -48, paddingTop: 0 }]}>
         <ErrorText text={dash.error} />
+        {s?.password_requests ? (
+          <Pressable onPress={() => navigation.navigate('PasswordRequests')} accessibilityRole="button"
+            style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 12, borderColor: colors.accent, backgroundColor: colors.accentLight, marginBottom: 12 }]}>
+            <Icon name="key-outline" size={20} color={colors.accent} />
+            <Text style={{ flex: 1, fontWeight: '600' }}>
+              {s.password_requests} password reset request{s.password_requests === 1 ? '' : 's'} waiting
+            </Text>
+            <Icon name="chevron-forward" size={18} color={colors.accent} />
+          </Pressable>
+        ) : null}
         {s?.registrations_pending ? (
           <Pressable onPress={() => navigation.navigate('Registrations')} accessibilityRole="button"
             style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: 12, borderColor: colors.accent, backgroundColor: colors.accentLight, marginBottom: 12 }]}>
