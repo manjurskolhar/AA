@@ -77,6 +77,7 @@ export const allow =
  */
 export function studentScope(user) {
   if (user.role === 'admin') return { sql: '1=1', params: [] };
+  if (user.role === 'chairman') return { sql: 's.program_id IN (SELECT id FROM programs WHERE college_id = ?)', params: [user.college_id ?? -1] };
   if (user.role === 'assistant') return { sql: 's.program_id = ?', params: [user.program_id ?? -1] };
   return { sql: 's.faculty_id = ?', params: [user.id] };
 }

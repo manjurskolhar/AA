@@ -17,7 +17,7 @@ import { AddStudentScreen, StudentDetailScreen, StudentsScreen, UploadStudentsSc
 import { CaseDetailScreen, CasesScreen, RaiseCaseScreen, ScheduleAppointmentScreen } from './src/screens/Cases';
 import { AppointmentDetailScreen, AppointmentsScreen } from './src/screens/Appointments';
 import { CourseDetailScreen, CourseFormScreen, CoursesScreen, RosterUploadScreen } from './src/screens/Courses';
-import { AdvisorStatusScreen, CollegeStatusScreen, ProgramStatusScreen } from './src/screens/Status';
+import { AdvisorStatusScreen, CollegeStatusScreen, ProgramStatusScreen, ProgressScreen } from './src/screens/Status';
 import { AuditScreen, ChangePasswordScreen, CollegesScreen, MoreScreen, UserFormScreen, UsersScreen } from './src/screens/Admin';
 
 const Stack = createNativeStackNavigator();
@@ -144,9 +144,10 @@ function Tabs() {
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home', headerShown: false }} />
-      {/* The chairman follows advising progress only: no student, concern or appointment lists. */}
-      {user?.role === 'admin' ? (
-        <Tab.Screen name="ProgressTab" component={CollegeStatusScreen} options={{ title: 'Advising progress', tabBarLabel: 'Progress' }} />
+      {/* The Advising Unit and college chairmen follow advising progress only: no student, concern or appointment lists. */}
+      {user?.role === 'admin' || user?.role === 'chairman' ? (
+        <Tab.Screen name="ProgressTab" component={ProgressScreen}
+          options={{ title: user.role === 'chairman' ? user.college_name || 'Advising progress' : 'Advising progress', tabBarLabel: 'Progress' }} />
       ) : (
         <>
           <Tab.Screen name="StudentsTab" component={StudentsScreen}
@@ -183,7 +184,7 @@ function Root() {
           <Stack.Screen name="ScheduleAppointment" component={ScheduleAppointmentScreen} options={{ title: 'Schedule' }} />
           <Stack.Screen name="AppointmentDetail" component={AppointmentDetailScreen} options={{ title: 'Appointment' }} />
           <Stack.Screen name="Users" component={UsersScreen} options={({ route }: any) => ({
-            title: ({ admin: 'Academic Advising Unit', assistant: 'Assistant admins', faculty: 'Faculty' } as Record<string, string>)[route.params?.role] || 'Users',
+            title: ({ admin: 'Academic Advising Unit', chairman: 'College chairmen', assistant: 'Assistant chairmen', faculty: 'Faculty' } as Record<string, string>)[route.params?.role] || 'Users',
           })} />
           <Stack.Screen name="UserForm" component={UserFormScreen} options={({ route }: any) => ({ title: route.params?.user ? 'Edit account' : 'New account' })} />
           <Stack.Screen name="Colleges" component={CollegesScreen} options={{ title: 'Colleges and programs' }} />

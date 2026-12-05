@@ -100,6 +100,15 @@ function List<T extends StatusCounts>({ load, render, empty, totalTitle }: {
   );
 }
 
+/** Progress tab: every college for the Advising Unit; a college chairman goes straight to their own college. */
+export function ProgressScreen(props: any) {
+  const { user } = useAuth();
+  if (user?.role === 'chairman') {
+    return <ProgramStatusScreen {...props} route={{ ...props.route, params: { collegeId: user.college_id, collegeName: user.college_name } }} />;
+  }
+  return <CollegeStatusScreen {...props} />;
+}
+
 /** Admin: every college. */
 export function CollegeStatusScreen({ navigation }: any) {
   const load = useLoad(() => api.get<CollegeStatus[]>('/reports/colleges'));
@@ -118,10 +127,11 @@ export function ProgramStatusScreen({ route, navigation }: any) {
   const collegeId = route.params?.collegeId;
   const load = useLoad(() => api.get<ProgramStatus[]>(`/reports/programs${collegeId ? `?college_id=${collegeId}` : ''}`), [collegeId]);
   const advisors = useLoad(
-    () => user?.role === 'admin' && collegeId ? api.get<AdvisorStatus[]>(`/reports/advisors?college_id=${collegeId}`) : Promise.resolve([]),
+    () => (user?.role === 'admin' || user?.role === 'chairman') && collegeId
+      ? api.get<AdvisorStatus[]>(`/reports/advisors?college_id=${collegeId}`) : Promise.resolve([]),
     [collegeId, user?.role],
   );
-  if (user?.role === 'admin') return <CollegeProgramsView load={load} advisors={advisors} />;
+  if (user?.role === 'admin' || user?.role === 'chairman') return <CollegeProgramsView load={load} advisors={advisors} />;
   return (
     <List load={load} totalTitle={route.params?.collegeName ? `All programs` : undefined} empty="No programs in this college."
       render={(p) => (
@@ -173,7 +183,7 @@ export function AdvisorStatusScreen({ route, navigation }: any) {
       render={(a) => (
         <StatusCard key={a.id ?? 'none'} title={a.name}
           subtitle={a.oldest_open ? `Oldest waiting since ${formatDate(a.oldest_open)}` : undefined} c={a}
-          onPress={a.total && user?.role !== 'admin' ? () => navigation.navigate('CaseList', {
+          onPress={a.total && user?.role === 'assistant' ? () => navigation.navigate('CaseList', {
             title: a.name, program_id: programId, advisor_id: a.id ?? 'none',
           }) : undefined} />
       )} />

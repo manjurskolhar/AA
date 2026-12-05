@@ -64,13 +64,13 @@ describe('sign-in', () => {
   });
 });
 
-describe('first administrator (Chairman, Academic Advising Unit)', () => {
+describe('first administrator (Academic Advising Unit)', () => {
   let token;
   it('is created on first start and must choose a new password', async () => {
     const r = await api.login(ADMIN_EMAIL, ADMIN_PASSWORD);
     assert.equal(r.status, 200);
     assert.equal(r.body.user.role, 'admin');
-    assert.equal(r.body.user.name, 'Chairman, Academic Advising Unit');
+    assert.equal(r.body.user.name, 'Administrator, Academic Advising Unit');
     assert.equal(r.body.user.must_change_password, true);
     token = r.body.token;
   });

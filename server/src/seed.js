@@ -16,8 +16,8 @@ export function ensureAdmin() {
   const n = db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin'").get().n;
   if (n) return;
   db.prepare("INSERT INTO users (name, email, password_hash, role, must_change_password) VALUES (?, ?, ?, 'admin', 1)")
-    .run('Chairman, Academic Advising Unit', ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10));
-  console.log(`Created the Advising Unit chairman account ${ADMIN_EMAIL} (password from ADMIN_PASSWORD or the default in src/seed.js). Change it after signing in.`);
+    .run('Administrator, Academic Advising Unit', ADMIN_EMAIL, bcrypt.hashSync(ADMIN_PASSWORD, 10));
+  console.log(`Created the Academic Advising Unit administrator account ${ADMIN_EMAIL} (password from ADMIN_PASSWORD or the default in src/seed.js). Change it after signing in.`);
 }
 
 function seedDemo() {
@@ -43,6 +43,8 @@ function seedDemo() {
     const is = program(ccis, 'Information Systems', 'IS');
     const ee = program(eng, 'Electrical Engineering', 'EE');
 
+    user('Dr. Nasser Al-Harbi', 'chairman.ccis@university.edu', 'chairman', ccis, null, '+966500000091');
+    user('Dr. Reem Al-Qahtani', 'chairman.eng@university.edu', 'chairman', eng, null, '+966500000092');
     user('Dr. Sara Ahmed', 'assistant.cs@university.edu', 'assistant', ccis, cs, '+966500000101');
     user('Dr. Omar Khalid', 'assistant.ee@university.edu', 'assistant', eng, ee, '+966500000102');
     const f1 = user('Dr. Faisal Noor', 'faisal@university.edu', 'faculty', ccis, null, '+966500000201');

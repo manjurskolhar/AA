@@ -8,8 +8,9 @@ raise a concern, call the student, book a counselling appointment, and record th
 
 | Role | Belongs to | Can do |
 |---|---|---|
-| **Chairman, Academic Advising Unit** (administrator) | whole university | Set up colleges and programs, create assistant admins and faculty, see every student, concern and appointment, change a student's advisor |
-| **Assistant Administrator** | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
+| **Academic Advising Unit** (administrator) | whole university | Set up colleges and programs, create each college's chairman, see advising progress for every college, read the activity log. Sees no student records |
+| **College Chairman** (one per college) | one college | See advising progress by program and faculty in their college; add programs, assistant chairmen and faculty in their college. Sees no student records |
+| **Assistant Chairman** (one per program) | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
 | **Faculty** | one college | Acts in two ways (below) |
 
 A faculty member is both:
@@ -24,7 +25,7 @@ A faculty member is both:
   not the student's contact details or the advisor's notes. A student can also be found by ID or name without a course.
 
 A student on a course list who is not in the system yet is added if the sheet has Name and Program columns; they show as
-**No advisor** until their advisor uploads them, so the Advising Unit chairman and assistant administrators can spot them in the status reports.
+**No advisor** until their advisor uploads them, so assistant chairmen can spot them, and chairmen see them in the status counts.
 
 Students are not app users. Each student belongs to a program and has one advisor.
 

@@ -9,7 +9,7 @@ import {
 } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
-export const ROLE_LABEL = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Administrator', faculty: 'Faculty Advisor' };
+export const ROLE_LABEL = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -50,12 +50,14 @@ export default function HomeScreen({ navigation }: any) {
   const frame = useFrame();
   const bottom = useBottomSpace();
   const dash = useLoad(() => api.get<Dashboard>('/dashboard'));
-  const chairman = user?.role === 'admin';
+  // The Advising Unit and college chairmen see progress only, never students or appointments.
+  const chairman = user?.role === 'admin' || user?.role === 'chairman';
   const upcoming = useLoad(() => chairman ? Promise.resolve([] as Appointment[]) : api.get<Appointment[]>('/appointments?upcoming=1'), [chairman]);
-  // Chairman: status per college. Assistant admin: status per faculty advisor in their program.
-  const status = useLoad<(StatusCounts & { id: number | null; name: string; programs?: number })[]>(
+  // Advising Unit: status per college. College chairman: per program. Assistant chairman: per faculty advisor.
+  const status = useLoad<(StatusCounts & { id: number | null; name: string; code?: string; programs?: number })[]>(
     () => user?.role === 'admin' ? api.get('/reports/colleges')
-      : user?.role === 'assistant' ? api.get('/reports/advisors') : Promise.resolve([]),
+      : user?.role === 'chairman' ? api.get('/reports/programs')
+        : user?.role === 'assistant' ? api.get('/reports/advisors') : Promise.resolve([]),
     [user?.role],
   );
   const s = dash.data?.stats;
@@ -152,16 +154,17 @@ export default function HomeScreen({ navigation }: any) {
         {status.data?.length ? (
           <>
             <SectionTitle right={
-              <LinkText title="Details" onPress={() => user?.role === 'admin' ? goTab('ProgressTab') : navigation.navigate('AdvisorStatus')} />
+              <LinkText title="Details" onPress={() => chairman ? goTab('ProgressTab') : navigation.navigate('AdvisorStatus')} />
             }>
-              {user?.role === 'admin' ? 'Status by college' : 'Status by faculty advisor'}
+              {user?.role === 'admin' ? 'Status by college' : user?.role === 'chairman' ? 'Status by program' : 'Status by faculty advisor'}
             </SectionTitle>
             {status.data.map((r) => (
-              <StatusCard key={r.id ?? 'none'} title={r.name} c={r}
+              <StatusCard key={r.id ?? 'none'} title={r.code ? `${r.code}  ·  ${r.name}` : r.name} c={r}
                 subtitle={r.programs != null ? `${r.programs} program${r.programs === 1 ? '' : 's'}` : undefined}
                 onPress={() => user?.role === 'admin'
                   ? navigation.navigate('ProgramStatus', { collegeId: r.id, collegeName: r.name })
-                  : r.total ? navigation.navigate('CaseList', { title: r.name, advisor_id: r.id ?? 'none' }) : undefined} />
+                  : user?.role === 'chairman' ? goTab('ProgressTab')
+                    : r.total ? navigation.navigate('CaseList', { title: r.name, advisor_id: r.id ?? 'none' }) : undefined} />
             ))}
           </>
         ) : null}

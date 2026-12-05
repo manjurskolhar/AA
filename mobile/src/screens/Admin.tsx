@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { api, AuditEntry, College, Program, Role, User } from '../api';
 import { useAuth } from '../auth';
@@ -7,8 +7,8 @@ import {
   SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, styles, useLoad, Pressable
 } from '../ui';
 
-const ROLE_LABEL: Record<Role, string> = { admin: 'Chairman, Academic Advising Unit', assistant: 'Assistant Administrator', faculty: 'Faculty Advisor' };
-const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', assistant: 'Add assistant administrator', faculty: 'Add faculty member' };
+const ROLE_LABEL: Record<Role, string> = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
+const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', chairman: 'Add college chairman', assistant: 'Add assistant chairman', faculty: 'Add faculty member' };
 
 type MenuItem = { title: string; sub?: string; icon: IconName; onPress: () => void; tone?: string };
 
@@ -57,13 +57,28 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>Administration</SectionTitle>
           <Menu items={[
             { title: 'Colleges and programs', sub: 'Set up colleges and their programs', icon: 'business', onPress: go('Colleges') },
-            { title: 'Assistant administrators', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'College chairmen', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
+            { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Academic Advising Unit', sub: 'Accounts with university-wide access', icon: 'shield-checkmark', onPress: go('Users', { role: 'admin' }) },
           ]} />
           <SectionTitle>Security</SectionTitle>
           <Menu items={[
             { title: 'Activity log', sub: 'Sign-ins and access to student records', icon: 'document-lock', onPress: go('Audit') },
+          ]} />
+        </>
+      ) : null}
+      {user?.role === 'chairman' ? (
+        <>
+          <SectionTitle>Reports</SectionTitle>
+          <Menu items={[
+            { title: 'Advising progress', sub: 'Completed and left, by program and faculty', icon: 'stats-chart', onPress: go('ProgressTab') },
+          ]} />
+          <SectionTitle>{user.college_name || 'Your college'}</SectionTitle>
+          <Menu items={[
+            { title: 'Programs', sub: 'Programs in your college', icon: 'business', onPress: go('Colleges') },
+            { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
           ]} />
         </>
       ) : null}
@@ -131,8 +146,9 @@ export function UserFormScreen({ route, navigation }: any) {
   const [active, setActive] = useState(existing?.active ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lead = me?.role === 'admin' || me?.role === 'chairman';
   const colleges = useLoad(() => (me?.role === 'admin' ? api.get<College[]>('/colleges') : Promise.resolve([])));
-  const programs = useLoad(() => (me?.role === 'admin' ? api.get<Program[]>('/programs') : Promise.resolve([])));
+  const programs = useLoad(() => (lead ? api.get<Program[]>('/programs') : Promise.resolve([])));
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
 
   const save = async () => {
@@ -161,7 +177,8 @@ export function UserFormScreen({ route, navigation }: any) {
         <Notice tone="info" title={ROLE_LABEL[role]}>
           {role === 'assistant' ? 'Sees the students, concerns and advisors of one program.'
             : role === 'faculty' ? 'Advises their own students and raises concerns about students in their courses.'
-              : 'Sees and manages the whole university.'}
+              : role === 'chairman' ? 'Follows advising progress in one college and manages its programs, assistant chairmen and faculty. Sees no student records.'
+                : 'Sets up colleges and their chairmen, and follows advising progress across the university. Sees no student records.'}
         </Notice>
       )}
       <ErrorText text={error} />
@@ -183,6 +200,9 @@ export function UserFormScreen({ route, navigation }: any) {
           ) : null}
         </>
       ) : null}
+      {!existing && me?.role === 'chairman' && role === 'assistant' ? (
+        <Choice label="Program" options={programOptions} value={programId} onChange={setProgramId} />
+      ) : null}
       {existing ? (
         <Card style={[styles.rowBetween, { marginVertical: 8 }] as any}>
           <View style={{ flex: 1 }}>
@@ -198,8 +218,12 @@ export function UserFormScreen({ route, navigation }: any) {
   );
 }
 
-export function CollegesScreen() {
-  const colleges = useLoad(() => api.get<College[]>('/colleges'));
+export function CollegesScreen({ navigation }: any) {
+  // A college chairman sees and manages only their own college's programs.
+  const { user } = useAuth();
+  const own = user?.role === 'chairman' ? user.college_id : null;
+  useLayoutEffect(() => { if (own) navigation.setOptions({ title: 'Programs' }); }, [navigation, own]);
+  const colleges = useLoad(() => api.get<College[]>('/colleges').then((all) => (own ? all.filter((c) => c.id === own) : all)), [own]);
   const programs = useLoad(() => api.get<Program[]>('/programs'));
   const [newCollege, setNewCollege] = useState('');
   const [adding, setAdding] = useState<number | null>(null);
@@ -231,11 +255,13 @@ export function CollegesScreen() {
   return (
     <Screen>
       <ErrorText text={error || colleges.error} />
-      <Card>
-        <Text style={[styles.title, { marginBottom: 12 }]}>Add a college</Text>
-        <Field label="College name" value={newCollege} onChangeText={setNewCollege} placeholder="e.g. College of Science" />
-        <Button title="Add college" icon="add" variant="secondary" onPress={addCollege} disabled={!newCollege.trim()} />
-      </Card>
+      {!own ? (
+        <Card>
+          <Text style={[styles.title, { marginBottom: 12 }]}>Add a college</Text>
+          <Field label="College name" value={newCollege} onChangeText={setNewCollege} placeholder="e.g. College of Science" />
+          <Button title="Add college" icon="add" variant="secondary" onPress={addCollege} disabled={!newCollege.trim()} />
+        </Card>
+      ) : null}
       {colleges.data?.map((c) => {
         const progs = (programs.data || []).filter((p) => p.college_id === c.id);
         return (
@@ -248,9 +274,11 @@ export function CollegesScreen() {
                 <Text style={styles.title}>{c.name}</Text>
                 <Text style={[styles.sub, { marginTop: 1 }]}>{progs.length} program{progs.length === 1 ? '' : 's'}</Text>
               </View>
-              <Pressable onPress={() => removeCollege(c)} hitSlop={8} accessibilityLabel={`Delete ${c.name}`}>
-                <Icon name="trash-outline" size={19} color={colors.subtle} />
-              </Pressable>
+              {!own ? (
+                <Pressable onPress={() => removeCollege(c)} hitSlop={8} accessibilityLabel={`Delete ${c.name}`}>
+                  <Icon name="trash-outline" size={19} color={colors.subtle} />
+                </Pressable>
+              ) : null}
             </View>
             <View style={{ marginTop: 10 }}>
               {progs.map((p) => (
@@ -351,7 +379,7 @@ const ACTION: Record<string, [string, IconName]> = {
   appointment_updated: ['Updated an appointment', 'calendar-outline'], course_roster_uploaded: ['Uploaded a course list', 'cloud-upload-outline'],
 };
 const WARN_ACTIONS = new Set(['login_failed', 'login_blocked', 'student_deleted', 'user_deactivated', 'password_reset']);
-const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', assistant: 'Assistant admin', faculty: 'Faculty' };
+const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', chairman: 'College chairman', assistant: 'Assistant chairman', faculty: 'Faculty' };
 
 /** Chairman: who signed in, opened or changed student records. */
 export function AuditScreen() {

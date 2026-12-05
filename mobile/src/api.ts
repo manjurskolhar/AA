@@ -82,7 +82,7 @@ export const qs = (params: Record<string, string | number | undefined | null>) =
 };
 
 // ---------- Types ----------
-export type Role = 'admin' | 'assistant' | 'faculty';
+export type Role = 'admin' | 'chairman' | 'assistant' | 'faculty';
 export interface User {
   id: number; name: string; email: string; phone?: string | null; role: Role;
   college_id?: number | null; program_id?: number | null; college_name?: string | null; program_name?: string | null;

@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   phone TEXT,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin', 'assistant', 'faculty')),
+  role TEXT NOT NULL CHECK (role IN ('admin', 'chairman', 'assistant', 'faculty')),
   college_id INTEGER REFERENCES colleges(id) ON DELETE SET NULL,
   program_id INTEGER REFERENCES programs(id) ON DELETE SET NULL,
   active INTEGER NOT NULL DEFAULT 1,
@@ -149,6 +149,30 @@ for (const col of ['campus', 'major', 'department', 'earned_hours', 'gpa', 'acad
   if (!studentCols.includes(col)) db.exec(`ALTER TABLE students ADD COLUMN ${col} TEXT`);
 }
 if (!caseCols.includes('course_id')) db.exec('ALTER TABLE cases ADD COLUMN course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL');
+
+// College chairmen: databases created before the role existed only allow admin, assistant and faculty in users.role.
+// SQLite cannot change a CHECK constraint, so the table is copied into one that allows 'chairman'.
+const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;
+if (!usersSql.includes("'chairman'")) {
+  const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name).join(', ');
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE users_new (${usersSql.slice(usersSql.indexOf('(') + 1, usersSql.lastIndexOf(')'))
+      .replace("role IN ('admin', 'assistant', 'faculty')", "role IN ('admin', 'chairman', 'assistant', 'faculty')")})`);
+    db.exec(`INSERT INTO users_new (${cols}) SELECT ${cols} FROM users`);
+    db.exec('DROP TABLE users');
+    db.exec('ALTER TABLE users_new RENAME TO users');
+    const broken = db.prepare('PRAGMA foreign_key_check').all();
+    if (broken.length) throw new Error(`users migration broke ${broken.length} references`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 export function tx(fn) {
   db.exec('BEGIN');

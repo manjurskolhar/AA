@@ -138,7 +138,9 @@ app.get('/api/programs', (req, res) => {
      WHERE ${where} ORDER BY c.name, p.name`).all(...params));
 });
 
-app.post('/api/programs', allow('admin'), h((req, res) => {
+app.post('/api/programs', allow('admin', 'chairman'), h((req, res) => {
+  // A college chairman adds programs to their own college only.
+  if (req.user.role === 'chairman') req.body.college_id = req.user.college_id;
   required(req.body, 'name', 'code', 'college_id');
   try {
     const r = db.prepare('INSERT INTO programs (college_id, name, code) VALUES (?, ?, ?)')
@@ -151,7 +153,9 @@ app.post('/api/programs', allow('admin'), h((req, res) => {
   }
 }));
 
-app.delete('/api/programs/:id', allow('admin'), h((req, res) => {
+app.delete('/api/programs/:id', allow('admin', 'chairman'), h((req, res) => {
+  const prog = db.prepare('SELECT * FROM programs WHERE id = ?').get(req.params.id);
+  if (!prog || (req.user.role === 'chairman' && prog.college_id !== req.user.college_id)) throw new HttpError(404, 'Program not found');
   const used = db.prepare('SELECT COUNT(*) n FROM students WHERE program_id = ?').get(req.params.id).n;
   if (used) throw new HttpError(409, `This program still has ${used} students`);
   db.prepare('DELETE FROM programs WHERE id = ?').run(req.params.id);
@@ -167,10 +171,14 @@ const USER_SELECT = `
     LEFT JOIN colleges c ON c.id = u.college_id
     LEFT JOIN programs p ON p.id = u.program_id`;
 
-app.get('/api/users', allow('admin', 'assistant'), (req, res) => {
+app.get('/api/users', allow('admin', 'chairman', 'assistant'), (req, res) => {
   const where = [];
   const params = [];
   if (req.query.role) { where.push('u.role = ?'); params.push(req.query.role); }
+  if (req.user.role === 'chairman') {
+    where.push("u.role IN ('assistant', 'faculty') AND u.college_id = ?");
+    params.push(req.user.college_id ?? -1);
+  }
   if (req.user.role === 'assistant') {
     where.push("u.role = 'faculty' AND u.college_id = ?");
     params.push(req.user.college_id ?? -1);
@@ -179,26 +187,36 @@ app.get('/api/users', allow('admin', 'assistant'), (req, res) => {
   res.json(rows.map((r) => ({ ...r, active: !!r.active })));
 });
 
-app.post('/api/users', allow('admin', 'assistant'), h((req, res) => {
+app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => {
   required(req.body, 'name', 'email', 'password', 'role');
   const role = req.body.role;
-  if (!['admin', 'assistant', 'faculty'].includes(role)) throw new HttpError(400, 'Unknown role');
+  if (!['admin', 'chairman', 'assistant', 'faculty'].includes(role)) throw new HttpError(400, 'Unknown role');
   const problem = passwordProblem(req.body.password, String(req.body.email));
   if (problem) throw new HttpError(400, problem);
 
   let collegeId = req.body.college_id ? Number(req.body.college_id) : null;
   let programId = req.body.program_id ? Number(req.body.program_id) : null;
   if (req.user.role === 'assistant') {
-    if (role !== 'faculty') throw new HttpError(403, 'Assistant administrators can only add faculty');
+    if (role !== 'faculty') throw new HttpError(403, 'Assistant chairmen can only add faculty');
     collegeId = req.user.college_id;
     programId = null;
   }
+  if (req.user.role === 'chairman') {
+    if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A college chairman adds assistant chairmen and faculty only');
+    collegeId = req.user.college_id;
+  }
   if (role === 'assistant') {
-    if (!programId) throw new HttpError(400, 'Choose the program this assistant administrator belongs to');
+    if (!programId) throw new HttpError(400, 'Choose the program this assistant chairman belongs to');
     const prog = db.prepare('SELECT college_id FROM programs WHERE id = ?').get(programId);
     if (!prog) throw new HttpError(400, 'Unknown program');
+    if (req.user.role === 'chairman' && prog.college_id !== req.user.college_id) throw new HttpError(403, 'That program is not in your college');
     collegeId = prog.college_id;
   }
+  if (role === 'chairman') {
+    if (!collegeId || !db.prepare('SELECT 1 FROM colleges WHERE id = ?').get(collegeId)) throw new HttpError(400, 'Choose the college this chairman leads');
+    programId = null;
+  }
+  if (role === 'admin') { collegeId = null; programId = null; }
   if (role === 'faculty' && !collegeId) throw new HttpError(400, 'Choose the college this faculty member belongs to');
   if (role === 'faculty') programId = null;
 
@@ -215,9 +233,12 @@ app.post('/api/users', allow('admin', 'assistant'), h((req, res) => {
   }
 }));
 
-app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
+app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!target) throw new HttpError(404, 'User not found');
+  if (req.user.role === 'chairman' && (!['assistant', 'faculty'].includes(target.role) || target.college_id !== req.user.college_id)) {
+    throw new HttpError(403, 'You can only manage assistant chairmen and faculty in your college');
+  }
   if (req.user.role === 'assistant' && (target.role !== 'faculty' || target.college_id !== req.user.college_id)) {
     throw new HttpError(403, 'You can only manage faculty in your college');
   }
@@ -243,10 +264,11 @@ app.put('/api/users/:id', allow('admin', 'assistant'), h((req, res) => {
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
 }));
 
-// The Advising Unit chairman follows advising progress in the reports only: no student records, concerns,
-// appointments or course rosters, and does not add students.
+// The Advising Unit administrator and the college chairmen follow advising progress in the reports only:
+// no student records, concerns, appointments or course rosters, and they do not add students.
 app.use(['/api/students', '/api/cases', '/api/appointments', '/api/courses'], (req, _res, next) =>
-  next(req.user.role === 'admin' ? new HttpError(403, 'The Advising Unit chairman sees advising progress by college, program and faculty, not student records') : undefined));
+  next(['admin', 'chairman'].includes(req.user.role)
+    ? new HttpError(403, 'Chairmen and the Advising Unit see advising progress by college, program and faculty, not student records') : undefined));
 
 // ---------- Students ----------
 const STUDENT_SELECT = `
@@ -373,7 +395,7 @@ app.put('/api/students/:id', h((req, res) => {
   const b = req.body;
   let facultyId = s.faculty_id;
   if (b.faculty_id && Number(b.faculty_id) !== s.faculty_id) {
-    if (req.user.role === 'faculty') throw new HttpError(403, 'Only the Advising Unit chairman or the program assistant administrator can reassign students');
+    if (req.user.role === 'faculty') throw new HttpError(403, "Only the program's Assistant Chairman can reassign students");
     const f = facultyFor(req.user, b.faculty_id);
     if (f.college_id !== s.college_id) throw new HttpError(400, "Faculty must be in the student's college");
     facultyId = f.id;
@@ -442,7 +464,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
 
       const existing = findStudent.get(no);
       if (existing && existing.faculty_id && existing.faculty_id !== faculty.id) {
-        fail('Already assigned to another faculty member (ask the program assistant administrator or the Advising Unit chairman to reassign)');
+        fail("Already assigned to another faculty member (ask the program's Assistant Chairman to reassign)");
         continue;
       }
       if (dryRun) { existing ? summary.updated++ : summary.created++; continue; }
@@ -845,20 +867,23 @@ const COUNTS = `
   COALESCE(SUM(k.status = 'resolved'), 0) AS resolved,
   COALESCE(SUM(k.status = 'open' AND k.created_at < datetime('now', '-7 days')), 0) AS waiting_long`;
 
-app.get('/api/reports/colleges', allow('admin'), (_req, res) => {
+app.get('/api/reports/colleges', allow('admin', 'chairman'), (req, res) => {
+  const own = req.user.role === 'chairman';
   res.json(db.prepare(`
     SELECT c.id, c.name, COUNT(DISTINCT p.id) AS programs, ${COUNTS}
       FROM colleges c
       LEFT JOIN programs p ON p.college_id = c.id
       LEFT JOIN students s ON s.program_id = p.id
       LEFT JOIN cases k ON k.student_id = s.id
-     GROUP BY c.id ORDER BY c.name`).all());
+     ${own ? 'WHERE c.id = ?' : ''}
+     GROUP BY c.id ORDER BY c.name`).all(...(own ? [req.user.college_id ?? -1] : [])));
 });
 
-app.get('/api/reports/programs', allow('admin', 'assistant'), h((req, res) => {
+app.get('/api/reports/programs', allow('admin', 'chairman', 'assistant'), h((req, res) => {
   const where = [];
   const params = [];
   if (req.user.role === 'assistant') { where.push('p.id = ?'); params.push(req.user.program_id ?? -1); }
+  else if (req.user.role === 'chairman') { where.push('p.college_id = ?'); params.push(req.user.college_id ?? -1); }
   else if (req.query.college_id) { where.push('p.college_id = ?'); params.push(Number(req.query.college_id)); }
   res.json(db.prepare(`
     SELECT p.id, p.name, p.code, p.college_id, c.name AS college_name,
@@ -873,10 +898,16 @@ app.get('/api/reports/programs', allow('admin', 'assistant'), h((req, res) => {
      GROUP BY p.id ORDER BY c.name, p.name`).all(...params));
 }));
 
-app.get('/api/reports/advisors', allow('admin', 'assistant'), h((req, res) => {
-  // Chairman: every program of a college at once (college_id), or one program. Assistant: their own program.
-  const collegeId = req.user.role === 'admin' ? Number(req.query.college_id) : 0;
-  const programId = req.user.role === 'assistant' ? req.user.program_id : Number(req.query.program_id);
+app.get('/api/reports/advisors', allow('admin', 'chairman', 'assistant'), h((req, res) => {
+  // Admin: every program of a college at once (college_id), or one program. College chairman: the same, within
+  // their own college only. Assistant chairman: their own program.
+  const { role } = req.user;
+  let programId = role === 'assistant' ? req.user.program_id : Number(req.query.program_id);
+  let collegeId = role === 'admin' ? Number(req.query.college_id) : 0;
+  if (role === 'chairman') {
+    const inCollege = programId && db.prepare('SELECT 1 FROM programs WHERE id = ? AND college_id = ?').get(programId, req.user.college_id);
+    if (!inCollege) { programId = 0; collegeId = req.user.college_id ?? -1; }
+  }
   if (!collegeId && !programId) throw new HttpError(400, 'Choose a program');
   const rows = db.prepare(`
     SELECT s.faculty_id AS id, COALESCE(f.name, 'No advisor assigned') AS name, f.email, f.phone,
