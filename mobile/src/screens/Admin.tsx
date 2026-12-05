@@ -265,7 +265,8 @@ export function CollegesScreen({ navigation }: any) {
   const programs = useLoad(() => api.get<Program[]>('/programs'));
   const [newCollege, setNewCollege] = useState('');
   const [adding, setAdding] = useState<number | null>(null);
-  const [prog, setProg] = useState({ name: '', code: '' });
+  const [prog, setProg] = useState({ name: '', code: '', aliases: '' });
+  const [editing, setEditing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = () => { colleges.reload(); programs.reload(); };
 
@@ -276,9 +277,24 @@ export function CollegesScreen({ navigation }: any) {
   const addCollege = () => run(async () => { await api.post('/colleges', { name: newCollege }); setNewCollege(''); });
   const addProgram = (collegeId: number) => run(async () => {
     await api.post('/programs', { ...prog, college_id: collegeId });
-    setProg({ name: '', code: '' });
+    setProg({ name: '', code: '', aliases: '' });
     setAdding(null);
   });
+  const saveProgram = (id: number) => run(async () => {
+    await api.put(`/programs/${id}`, prog);
+    setEditing(null);
+  });
+  const startEdit = (p: Program) => { setAdding(null); setEditing(p.id); setProg({ name: p.name, code: p.code, aliases: p.aliases || '' }); };
+  const programFields = (
+    <>
+      <Field label="Program name" value={prog.name} onChangeText={(v) => setProg({ ...prog, name: v })} placeholder="e.g. Health Information Management and Technology" />
+      <Field label="Program code" value={prog.code} onChangeText={(v) => setProg({ ...prog, code: v })} autoCapitalize="characters"
+        placeholder="e.g. HIMT" hint="Used in the Program column of Excel uploads." />
+      <Field label="Other names (optional)" value={prog.aliases} onChangeText={(v) => setProg({ ...prog, aliases: v })}
+        placeholder="e.g. Health Informatics, Bachelor of Health Informatics"
+        hint="How the university's student lists may write this Major or Department, separated by commas. A longer title that contains one also matches." />
+    </>
+  );
   // A refused delete is reported in a dialog: the error line at the top may be scrolled out of view.
   const remove = async (path: string) => {
     try { await api.del(path); reload(); } catch (e: any) { notify('Could not delete', e.message); }
@@ -319,24 +335,36 @@ export function CollegesScreen({ navigation }: any) {
               ) : null}
             </View>
             <View style={{ marginTop: 10 }}>
-              {progs.map((p) => (
-                <View key={p.id} style={[styles.rowBetween, { paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }]}>
+              {progs.map((p) => editing === p.id ? (
+                <View key={p.id} style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  {programFields}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button title="Cancel" variant="ghost" onPress={() => setEditing(null)} style={{ flex: 1 }} />
+                    <Button title="Save changes" icon="checkmark" onPress={() => saveProgram(p.id)} disabled={!prog.name || !prog.code} style={{ flex: 1 }} />
+                  </View>
+                </View>
+              ) : (
+                <Pressable key={p.id} onPress={() => startEdit(p)} accessibilityLabel={`Edit ${p.name}`}
+                  style={({ pressed }) => [styles.rowBetween, { paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }, pressed && styles.pressed]}>
                   <View style={{ backgroundColor: colors.primaryLight, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, minWidth: 44, alignItems: 'center' }}>
                     <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>{p.code}</Text>
                   </View>
-                  <Text style={{ flex: 1, fontSize: 14.5 }}>{p.name}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14.5 }}>{p.name}</Text>
+                    <Text style={[styles.meta, { marginTop: 1 }]} numberOfLines={2}>
+                      {p.aliases ? `Also: ${p.aliases}` : 'Tap to add the names student lists use'}
+                    </Text>
+                  </View>
                   <Text style={styles.meta}>{p.student_count} students</Text>
                   <Pressable onPress={() => removeProgram(p)} hitSlop={8} accessibilityLabel={`Delete ${p.name}`}>
                     <Icon name="close-circle-outline" size={19} color={colors.subtle} />
                   </Pressable>
-                </View>
+                </Pressable>
               ))}
             </View>
             {adding === c.id ? (
               <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
-                <Field label="Program name" value={prog.name} onChangeText={(v) => setProg({ ...prog, name: v })} placeholder="e.g. Computer Science" />
-                <Field label="Program code" value={prog.code} onChangeText={(v) => setProg({ ...prog, code: v })} autoCapitalize="characters"
-                  placeholder="e.g. CS" hint="Used in the Program column of Excel uploads." />
+                {programFields}
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <Button title="Cancel" variant="ghost" onPress={() => setAdding(null)} style={{ flex: 1 }} />
                   <Button title="Save program" icon="checkmark" onPress={() => addProgram(c.id)} disabled={!prog.name || !prog.code} style={{ flex: 1 }} />
@@ -344,7 +372,7 @@ export function CollegesScreen({ navigation }: any) {
               </View>
             ) : (
               <Button title="Add program" icon="add" small variant="secondary" style={{ alignSelf: 'flex-start', marginTop: 8 }}
-                onPress={() => { setAdding(c.id); setProg({ name: '', code: '' }); }} />
+                onPress={() => { setEditing(null); setAdding(c.id); setProg({ name: '', code: '', aliases: '' }); }} />
             )}
           </Card>
         );

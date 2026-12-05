@@ -145,6 +145,9 @@ if (!userCols.includes('must_change_password')) db.exec('ALTER TABLE users ADD C
 // Faculty who registered themselves wait (inactive) until their college chairman or assistant chairman approves them.
 if (!userCols.includes('pending')) db.exec('ALTER TABLE users ADD COLUMN pending INTEGER NOT NULL DEFAULT 0');
 if (!userCols.includes('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+// Other names a program goes by in university lists ("Health Informatics" for HIMT), comma-separated.
+const programCols = db.prepare('PRAGMA table_info(programs)').all().map((c) => c.name);
+if (!programCols.includes('aliases')) db.exec('ALTER TABLE programs ADD COLUMN aliases TEXT');
 const studentCols = db.prepare('PRAGMA table_info(students)').all().map((c) => c.name);
 // Extra details from the university's student lists, stored as text exactly as exported.
 for (const col of ['campus', 'major', 'department', 'earned_hours', 'gpa', 'academic_status']) {

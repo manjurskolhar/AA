@@ -89,7 +89,7 @@ export interface User {
   active: boolean; student_count?: number; must_change_password?: boolean;
 }
 export interface College { id: number; name: string; program_count: number }
-export interface Program { id: number; college_id: number; name: string; code: string; college_name: string; student_count: number }
+export interface Program { id: number; college_id: number; name: string; code: string; aliases?: string | null; college_name: string; student_count: number }
 export interface Student {
   id: number; student_no: string; name: string; email?: string | null; phone?: string | null; level?: string | null;
   program_id: number; program_name: string; program_code: string; college_id: number; college_name: string;

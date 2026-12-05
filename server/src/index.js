@@ -176,6 +176,26 @@ app.delete('/api/colleges/:id', allow('admin'), h((req, res) => {
   res.json({ ok: true });
 }));
 
+const splitAliases = (v) => String(v ?? '').split(/[,;\n]/).map((a) => a.trim()).filter(Boolean);
+/** Other names as stored: trimmed, de-duplicated, comma-separated. */
+function cleanAliases(v) {
+  const seen = new Set();
+  const out = [];
+  for (const a of (Array.isArray(v) ? v : splitAliases(v))) {
+    const t = String(a).trim().slice(0, 120);
+    if (t && !seen.has(norm(t))) { seen.add(norm(t)); out.push(t); }
+  }
+  return out.slice(0, 20).join(', ') || null;
+}
+/** Refuse a name that already means another program of the same college, so matching stays unambiguous. */
+function checkProgramNames(collegeId, selfId, name, code, aliases) {
+  const others = db.prepare('SELECT * FROM programs WHERE college_id = ? AND id != ?').all(collegeId, selfId ?? -1);
+  for (const n of [name, code, ...splitAliases(aliases)]) {
+    const clash = others.find((o) => norm(o.code) === norm(n) || programNames(o).includes(norm(n)));
+    if (clash) throw new HttpError(409, `"${n}" already means ${clash.code} in this college`);
+  }
+}
+
 app.get('/api/programs', (req, res) => {
   const params = [];
   let where = '1=1';
@@ -195,15 +215,34 @@ app.post('/api/programs', allow('admin', 'chairman'), h((req, res) => {
   // A college chairman adds programs to their own college only.
   if (req.user.role === 'chairman') req.body.college_id = req.user.college_id;
   required(req.body, 'name', 'code', 'college_id');
+  const aliases = cleanAliases(req.body.aliases);
+  checkProgramNames(Number(req.body.college_id), null, str(req.body.name, 200), str(req.body.code, 30), aliases);
   try {
-    const r = db.prepare('INSERT INTO programs (college_id, name, code) VALUES (?, ?, ?)')
-      .run(Number(req.body.college_id), str(req.body.name, 200), str(req.body.code, 30).toUpperCase());
+    const r = db.prepare('INSERT INTO programs (college_id, name, code, aliases) VALUES (?, ?, ?, ?)')
+      .run(Number(req.body.college_id), str(req.body.name, 200), str(req.body.code, 30).toUpperCase(), aliases);
     res.status(201).json(db.prepare('SELECT * FROM programs WHERE id = ?').get(r.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That program code already exists in this college');
     if (String(e.message).includes('FOREIGN KEY')) throw new HttpError(400, 'Unknown college');
     throw e;
   }
+}));
+
+app.put('/api/programs/:id', allow('admin', 'chairman'), h((req, res) => {
+  const prog = db.prepare('SELECT * FROM programs WHERE id = ?').get(req.params.id);
+  if (!prog || (req.user.role === 'chairman' && prog.college_id !== req.user.college_id)) throw new HttpError(404, 'Program not found');
+  const name = str(req.body.name, 200) ?? prog.name;
+  const code = (str(req.body.code, 30) ?? prog.code).toUpperCase();
+  const aliases = req.body.aliases === undefined ? prog.aliases : cleanAliases(req.body.aliases);
+  checkProgramNames(prog.college_id, prog.id, name, code, aliases);
+  try {
+    db.prepare('UPDATE programs SET name = ?, code = ?, aliases = ? WHERE id = ?').run(name, code, aliases, prog.id);
+  } catch (e) {
+    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That program code already exists in this college');
+    throw e;
+  }
+  audit(req, 'program_updated', 'program', prog.id, `${code}: ${name}${aliases ? ` (also: ${aliases})` : ''}`);
+  res.json(db.prepare('SELECT * FROM programs WHERE id = ?').get(prog.id));
 }));
 
 app.delete('/api/programs/:id', allow('admin', 'chairman'), h((req, res) => {
@@ -446,17 +485,17 @@ function matchProgram(programs, ...values) {
   for (const v of values) {
     const n = norm(v);
     if (!n) continue;
-    const exact = programs.filter((p) => norm(p.code) === n || norm(p.name) === n);
+    const exact = programs.filter((p) => norm(p.code) === n || programNames(p).includes(n));
     if (exact.length === 1) return exact[0];
     if (exact.length > 1) continue;
-    const partial = programs.filter((p) => {
-      const pn = norm(p.name);
-      return pn.length > 3 && n.length > 3 && (n.includes(pn) || pn.includes(n));
-    });
+    const partial = programs.filter((p) => programNames(p).some((pn) => pn.length > 3 && n.length > 3 && (n.includes(pn) || pn.includes(n))));
     if (partial.length === 1) return partial[0];
   }
   return null;
 }
+
+/** A program's name and other names, normalised for matching. */
+const programNames = (p) => [p.name, ...splitAliases(p.aliases)].map(norm).filter(Boolean);
 
 /** Optional details a university export may carry, ready for the students table. */
 const sheetExtras = (row) => [
