@@ -180,7 +180,7 @@ export function ForgotPasswordScreen({ navigation }: any) {
               <>
                 <Text style={[styles.sub, { marginBottom: 16 }]}>
                   Enter your university email. Your College Chairman or Assistant Chairman will be asked to reset your password
-                  and give you a temporary one. The Academic Advising Unit handles requests from College Chairmen.
+                  and give you a temporary one. The Academic Advising Unit handles requests from College Chairpersons.
                 </Text>
                 <ErrorText text={error} />
                 <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email"

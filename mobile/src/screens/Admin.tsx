@@ -63,8 +63,8 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>Administration</SectionTitle>
           <Menu items={[
             { title: 'Colleges and programs', sub: 'Set up colleges and their programs', icon: 'business', onPress: go('Colleges') },
-            { title: 'College Chairmen', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
-            { title: 'Assistant Chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'College Chairpersons', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
+            { title: 'Assistant Chairpersons', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
             resetItem,
@@ -85,7 +85,7 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>{user.college_name || 'Your college'}</SectionTitle>
           <Menu items={[
             { title: 'Programs', sub: 'Programs in your college', icon: 'business', onPress: go('Colleges') },
-            { title: 'Assistant Chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'Assistant Chairpersons', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers, by program', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
             resetItem,
@@ -214,8 +214,8 @@ export function UserFormScreen({ route, navigation }: any) {
         <Notice tone="info" title={ROLE_LABEL[role]}>
           {role === 'assistant' ? 'Sees the students, concerns and advisors of one program.'
             : role === 'faculty' ? 'Advises their own students and raises concerns about students in their courses.'
-              : role === 'chairman' ? 'Follows advising progress in one college and manages its programs, Assistant Chairmen and faculty. Sees no student records.'
-                : 'Sets up colleges and their College Chairmen, and follows advising progress across the university. Sees no student records.'}
+              : role === 'chairman' ? 'Follows advising progress in one college and manages its programs, Assistant Chairpersons and faculty. Sees no student records.'
+                : 'Sets up colleges and their College Chairpersons, and follows advising progress across the university. Sees no student records.'}
         </Notice>
       )}
       <ErrorText text={error} />

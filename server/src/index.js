@@ -305,12 +305,12 @@ app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => 
   let collegeId = req.body.college_id ? Number(req.body.college_id) : null;
   let programId = req.body.program_id ? Number(req.body.program_id) : null;
   if (req.user.role === 'assistant') {
-    if (role !== 'faculty') throw new HttpError(403, 'Assistant Chairmen can only add faculty');
+    if (role !== 'faculty') throw new HttpError(403, 'Assistant Chairpersons can only add faculty');
     collegeId = req.user.college_id;
     programId = req.user.program_id;
   }
   if (req.user.role === 'chairman') {
-    if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A College Chairman adds Assistant Chairmen and faculty only');
+    if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A College Chairman adds Assistant Chairpersons and faculty only');
     collegeId = req.user.college_id;
   }
   if (role === 'assistant' || role === 'faculty') {
@@ -403,7 +403,7 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
   const target = db.prepare('SELECT * FROM users WHERE id = ? AND pending = 0').get(req.params.id);
   if (!target) throw new HttpError(404, 'User not found');
   if (req.user.role === 'chairman' && (!['assistant', 'faculty'].includes(target.role) || target.college_id !== req.user.college_id)) {
-    throw new HttpError(403, 'You can only manage Assistant Chairmen and faculty in your college');
+    throw new HttpError(403, 'You can only manage Assistant Chairpersons and faculty in your college');
   }
   if (req.user.role === 'assistant' && (target.role !== 'faculty' || target.college_id !== req.user.college_id
       || (target.program_id != null && target.program_id !== req.user.program_id))) {
@@ -449,7 +449,7 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
 // no student records, concerns, appointments or course rosters, and they do not add students.
 app.use(['/api/students', '/api/cases', '/api/appointments', '/api/courses'], (req, _res, next) =>
   next(['admin', 'chairman'].includes(req.user.role)
-    ? new HttpError(403, 'Chairmen and the Advising Unit see advising progress by college, program and faculty, not student records') : undefined));
+    ? new HttpError(403, 'College Chairpersons and the Advising Unit see advising progress by college, program and faculty, not student records') : undefined));
 
 // ---------- Students ----------
 const STUDENT_SELECT = `
