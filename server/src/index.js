@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
+import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1256,8 +1258,33 @@ ensureAdmin();
 const PORT = Number(process.env.PORT || 4000);
 // HOST=127.0.0.1 when a reverse proxy (Caddy, nginx) on the same machine handles HTTPS.
 const HOST = process.env.HOST || '0.0.0.0';
-app.listen(PORT, HOST, () => {
+
+// Built-in HTTPS, for a machine with no reverse proxy (such as the campus Windows PC): a .pfx certificate from
+// the university IT office (HTTPS_PFX, HTTPS_PFX_PASSPHRASE), or a PEM certificate and key (HTTPS_CERT, HTTPS_KEY).
+function tlsOptions() {
+  const { HTTPS_PFX, HTTPS_PFX_PASSPHRASE, HTTPS_CERT, HTTPS_KEY } = process.env;
+  if (HTTPS_PFX) return { pfx: fs.readFileSync(HTTPS_PFX), passphrase: HTTPS_PFX_PASSPHRASE || undefined };
+  if (HTTPS_CERT || HTTPS_KEY) {
+    if (!HTTPS_CERT || !HTTPS_KEY) throw new Error('Set both HTTPS_CERT and HTTPS_KEY, or neither');
+    return { cert: fs.readFileSync(HTTPS_CERT), key: fs.readFileSync(HTTPS_KEY) };
+  }
+  return null;
+}
+const tls = tlsOptions();
+const scheme = tls ? 'https' : 'http';
+const server = tls ? https.createServer(tls, app) : http.createServer(app);
+server.listen(PORT, HOST, () => {
   const lan = HOST === '0.0.0.0' && Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
-  console.log(`Counselling API listening on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${lan ? ` and http://${lan.address}:${PORT}` : ''}`);
+  console.log(`Counselling API listening on ${scheme}://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${lan ? ` and ${scheme}://${lan.address}:${PORT}` : ''}`);
   console.log(fs.existsSync(WEB_INDEX) ? `Web app served from ${WEB_DIR}` : 'No web build found; run "npx expo export -p web" in mobile/ to serve the web app');
 });
+
+// With HTTPS on, HTTP_REDIRECT_PORT (usually 80) sends people who type the plain http:// address to https://.
+const REDIRECT_PORT = Number(process.env.HTTP_REDIRECT_PORT || 0);
+if (tls && REDIRECT_PORT) {
+  http.createServer((req, res) => {
+    const host = String(req.headers.host || 'localhost').replace(/:\d+$/, '');
+    res.writeHead(301, { Location: `https://${host}${PORT === 443 ? '' : `:${PORT}`}${req.url || '/'}` });
+    res.end();
+  }).listen(REDIRECT_PORT, HOST, () => console.log(`Plain http on port ${REDIRECT_PORT} redirects to https`));
+}

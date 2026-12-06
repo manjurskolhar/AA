@@ -171,6 +171,9 @@ BACKUP_PASSPHRASE='a long private phrase' npm run restore -- data/backups/counse
 Step-by-step hosting on your own domain (Linux server, HTTPS, daily backups, phone app builds):
 see [deploy/DEPLOY.md](deploy/DEPLOY.md).
 
+On a campus Windows PC instead: build the package with `deploy/windows/make-package.sh`, then follow
+[deploy/windows/WINDOWS-SETUP.md](deploy/windows/WINDOWS-SETUP.md).
+
 The server also delivers the web version of the app from the same address.
 Build it with `npx expo export -p web` in `mobile/`.
 
@@ -186,6 +189,7 @@ server/src/security.js  headers, rate limits, lockout, password rules, activity 
 server/src/backup.js    encrypted backup; restore.js decrypts one
 server/test/            unit/ and blackbox/ tests (node --test)
 deploy/                 Caddy (HTTPS), systemd service, daily backup timer, settings template, DEPLOY.md
+  windows/               Windows PC: install, start-up task, nightly backup, data import, WINDOWS-SETUP.md
 mobile/App.tsx          navigation (tabs per role)
 mobile/src/screens/     Login, Home, Students (+ upload), Cases (concerns), Appointments, Admin
 mobile/src/api.ts       API client and types
