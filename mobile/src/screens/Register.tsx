@@ -69,7 +69,7 @@ export function RegisterScreen({ navigation }: any) {
             ) : (
               <>
                 <Text style={[styles.sub, { marginBottom: 16 }]}>
-                  For faculty members. Your college chairman or your program's assistant chairman approves the account before you can sign in.
+                  For faculty members. Your College Chairman or your program's Assistant Chairman approves the account before you can sign in.
                 </Text>
                 <ErrorText text={error} />
                 <Field label="Full name" value={f.name} onChangeText={set('name')} placeholder="Dr. First Last" autoComplete="name" />
@@ -179,8 +179,8 @@ export function ForgotPasswordScreen({ navigation }: any) {
             ) : (
               <>
                 <Text style={[styles.sub, { marginBottom: 16 }]}>
-                  Enter your university email. Your college chairman or Assistant Chairman will be asked to reset your password
-                  and give you a temporary one. The Academic Advising Unit handles requests from chairmen.
+                  Enter your university email. Your College Chairman or Assistant Chairman will be asked to reset your password
+                  and give you a temporary one. The Academic Advising Unit handles requests from College Chairmen.
                 </Text>
                 <ErrorText text={error} />
                 <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email"

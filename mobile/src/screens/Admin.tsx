@@ -8,7 +8,7 @@ import {
 } from '../ui';
 
 const ROLE_LABEL: Record<Role, string> = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
-const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', chairman: 'Add college chairman', assistant: 'Add assistant chairman', faculty: 'Add faculty member' };
+const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', chairman: 'Add College Chairman', assistant: 'Add Assistant Chairman', faculty: 'Add faculty member' };
 
 type MenuItem = { title: string; sub?: string; icon: IconName; onPress: () => void; tone?: string };
 
@@ -63,8 +63,8 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>Administration</SectionTitle>
           <Menu items={[
             { title: 'Colleges and programs', sub: 'Set up colleges and their programs', icon: 'business', onPress: go('Colleges') },
-            { title: 'College chairmen', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
-            { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'College Chairmen', sub: 'One per college', icon: 'ribbon-outline', onPress: go('Users', { role: 'chairman' }) },
+            { title: 'Assistant Chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
             resetItem,
@@ -85,7 +85,7 @@ export function MoreScreen({ navigation }: any) {
           <SectionTitle>{user.college_name || 'Your college'}</SectionTitle>
           <Menu items={[
             { title: 'Programs', sub: 'Programs in your college', icon: 'business', onPress: go('Colleges') },
-            { title: 'Assistant chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
+            { title: 'Assistant Chairmen', sub: 'One per program', icon: 'person-circle', onPress: go('Users', { role: 'assistant' }) },
             { title: 'Faculty', sub: 'Advisors and course teachers, by program', icon: 'people', onPress: go('Users', { role: 'faculty' }) },
             { title: 'Faculty registrations', sub: regSub, icon: 'person-add-outline', onPress: go('Registrations') },
             resetItem,
@@ -214,8 +214,8 @@ export function UserFormScreen({ route, navigation }: any) {
         <Notice tone="info" title={ROLE_LABEL[role]}>
           {role === 'assistant' ? 'Sees the students, concerns and advisors of one program.'
             : role === 'faculty' ? 'Advises their own students and raises concerns about students in their courses.'
-              : role === 'chairman' ? 'Follows advising progress in one college and manages its programs, assistant chairmen and faculty. Sees no student records.'
-                : 'Sets up colleges and their chairmen, and follows advising progress across the university. Sees no student records.'}
+              : role === 'chairman' ? 'Follows advising progress in one college and manages its programs, Assistant Chairmen and faculty. Sees no student records.'
+                : 'Sets up colleges and their College Chairmen, and follows advising progress across the university. Sees no student records.'}
         </Notice>
       )}
       <ErrorText text={error} />
@@ -451,7 +451,7 @@ const ACTION: Record<string, [string, IconName]> = {
   appointment_updated: ['Updated an appointment', 'calendar-outline'], course_roster_uploaded: ['Uploaded a course list', 'cloud-upload-outline'],
 };
 const WARN_ACTIONS = new Set(['login_failed', 'login_blocked', 'student_deleted', 'user_deactivated', 'password_reset']);
-const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', chairman: 'College chairman', assistant: 'Assistant chairman', faculty: 'Faculty' };
+const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty' };
 
 /** Chairman: who signed in, opened or changed student records. */
 export function AuditScreen() {
