@@ -141,7 +141,7 @@ export function ProgramReportScreen({ route }: any) {
       refreshControl={<RefreshControl refreshing={load.loading} onRefresh={load.reload} />}>
       <Text style={[styles.title, { fontSize: 20 }]}>{programLabel(r.program.code, r.program.name)}</Text>
       <Text style={styles.sub}>
-        {r.program.college_name}  ·  Assistant Chairman: {r.program.assistant_name || 'not assigned'}
+        {r.program.college_name}  ·  Assistant Chairperson: {r.program.assistant_name || 'not assigned'}
       </Text>
       <View style={{ marginTop: 12 }}>
         <Segmented options={PERIODS} value={period} onChange={setPeriod} />

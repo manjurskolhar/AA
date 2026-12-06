@@ -179,7 +179,7 @@ function programSheet(wb, r) {
   ws.columns = [{ width: 34 }, ...Array(9).fill({ width: 14 })];
   ws.addRow([`${r.program.name} (${r.program.code})`]).font = { bold: true, size: 14 };
   ws.addRow([r.program.college_name]);
-  ws.addRow([`Assistant Chairman: ${r.program.assistant_name || 'not assigned'}`]);
+  ws.addRow([`Assistant Chairperson: ${r.program.assistant_name || 'not assigned'}`]);
   ws.addRow([periodText(r.period_days)]);
   const s = r.summary;
   table(ws, 'Summary', [['Measure', 'k'], ['Value', 'v']], [
@@ -215,7 +215,7 @@ export async function collegeWorkbook(college, programIds, days) {
     for (const k of ['students', 'advisors', 'students_with_concerns', 'total', 'completed', 'booked', 'to_call', 'waiting_long', 'calls']) t[k] = (t[k] || 0) + r[k];
     return t;
   }, { name: 'All programs', assistant: '' });
-  table(ws, 'Programs', [['Program', 'name'], ['Assistant Chairman', 'assistant'], ['Students', 'students'], ['Advisors', 'advisors'],
+  table(ws, 'Programs', [['Program', 'name'], ['Assistant Chairperson', 'assistant'], ['Students', 'students'], ['Advisors', 'advisors'],
     ['With concerns', 'students_with_concerns'], ...STATUS_COLS, ['Waiting > 7 days', 'waiting_long'], ['Calls', 'calls']],
   rows.length ? [...rows, totals] : []);
   if (rows.length) ws.lastRow.font = { bold: true };

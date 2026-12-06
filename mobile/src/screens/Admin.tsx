@@ -7,8 +7,8 @@ import {
   SearchBar, SectionTitle, Text, colors, confirm, formatDateTime, notify, programLabel, styles, useLoad, Pressable
 } from '../ui';
 
-const ROLE_LABEL: Record<Role, string> = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
-const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', chairman: 'Add College Chairman', assistant: 'Add Assistant Chairman', faculty: 'Add faculty member' };
+const ROLE_LABEL: Record<Role, string> = { admin: 'Academic Advising Unit', chairman: 'College Chairperson', assistant: 'Assistant Chairperson', faculty: 'Faculty Advisor' };
+const ADD_LABEL: Record<Role, string> = { admin: 'Add Advising Unit account', chairman: 'Add College Chairperson', assistant: 'Add Assistant Chairperson', faculty: 'Add faculty member' };
 
 type MenuItem = { title: string; sub?: string; icon: IconName; onPress: () => void; tone?: string };
 
@@ -451,7 +451,7 @@ const ACTION: Record<string, [string, IconName]> = {
   appointment_updated: ['Updated an appointment', 'calendar-outline'], course_roster_uploaded: ['Uploaded a course list', 'cloud-upload-outline'],
 };
 const WARN_ACTIONS = new Set(['login_failed', 'login_blocked', 'student_deleted', 'user_deactivated', 'password_reset']);
-const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty' };
+const ROLE_SHORT: Record<string, string> = { admin: 'Advising Unit', chairman: 'College Chairperson', assistant: 'Assistant Chairperson', faculty: 'Faculty' };
 
 /** Chairman: who signed in, opened or changed student records. */
 export function AuditScreen() {

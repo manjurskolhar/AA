@@ -9,7 +9,7 @@ import {
 } from '../ui';
 import { StatusCard, StatusCounts } from './Status';
 
-export const ROLE_LABEL = { admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty Advisor' };
+export const ROLE_LABEL = { admin: 'Academic Advising Unit', chairman: 'College Chairperson', assistant: 'Assistant Chairperson', faculty: 'Faculty Advisor' };
 
 const greeting = () => {
   const h = new Date().getHours();

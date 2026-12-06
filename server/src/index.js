@@ -55,7 +55,7 @@ app.post('/api/auth/login', rateLimit({ windowMs: 60_000, max: 20, message: 'Too
     audit(req, 'login_failed', 'user', row?.id ?? null, email, null);
     throw new HttpError(401, nowLocked ? 'Too many wrong passwords. Account locked for 15 minutes.' : 'Wrong email or password');
   }
-  if (row.pending) throw new HttpError(403, 'Your registration is waiting for approval by your College Chairman or Assistant Chairman');
+  if (row.pending) throw new HttpError(403, 'Your registration is waiting for approval by your College Chairperson or Assistant Chairperson');
   if (!row.active) throw new HttpError(403, 'This account has been deactivated');
   clearLoginFailures(email);
   db.prepare('UPDATE users SET reset_requested_at = NULL WHERE id = ? AND reset_requested_at IS NOT NULL').run(row.id);
@@ -122,12 +122,12 @@ app.post('/api/public/register', rateLimit({ windowMs: 60_000, max: 5, message: 
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That email is already registered. Sign in, or use Forgot password? on the sign-in page.');
     throw e;
   }
-  res.status(201).json({ ok: true, message: 'You can sign in once your College Chairman or Assistant Chairman approves it.' });
+  res.status(201).json({ ok: true, message: 'You can sign in once your College Chairperson or Assistant Chairperson approves it.' });
 }));
 
 // "Forgot password?" on the sign-in page. The answer is the same whether or not the email has an account, so it
 // cannot be used to find out who is registered. The request appears for whoever may reset that person's password.
-const FORGOT_MESSAGE = 'If this email has an account, your College Chairman or Assistant Chairman has been asked to reset your password. They will give you a temporary password; you choose your own when you sign in.';
+const FORGOT_MESSAGE = 'If this email has an account, your College Chairperson or Assistant Chairperson has been asked to reset your password. They will give you a temporary password; you choose your own when you sign in.';
 app.post('/api/public/forgot-password', rateLimit({ windowMs: 60_000, max: 5, message: 'Too many requests from this device, wait a minute' }), h((req, res) => {
   required(req.body, 'email');
   const email = str(req.body.email, 200);
@@ -310,18 +310,18 @@ app.post('/api/users', allow('admin', 'chairman', 'assistant'), h((req, res) => 
     programId = req.user.program_id;
   }
   if (req.user.role === 'chairman') {
-    if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A College Chairman adds Assistant Chairpersons and faculty only');
+    if (!['assistant', 'faculty'].includes(role)) throw new HttpError(403, 'A College Chairperson adds Assistant Chairpersons and faculty only');
     collegeId = req.user.college_id;
   }
   if (role === 'assistant' || role === 'faculty') {
-    if (!programId) throw new HttpError(400, `Choose the program this ${role === 'faculty' ? 'faculty member' : 'Assistant Chairman'} belongs to`);
+    if (!programId) throw new HttpError(400, `Choose the program this ${role === 'faculty' ? 'faculty member' : 'Assistant Chairperson'} belongs to`);
     const prog = db.prepare('SELECT college_id FROM programs WHERE id = ?').get(programId);
     if (!prog) throw new HttpError(400, 'Unknown program');
     if (req.user.role === 'chairman' && prog.college_id !== req.user.college_id) throw new HttpError(403, 'That program is not in your college');
     collegeId = prog.college_id;
   }
   if (role === 'chairman') {
-    if (!collegeId || !db.prepare('SELECT 1 FROM colleges WHERE id = ?').get(collegeId)) throw new HttpError(400, 'Choose the college this College Chairman leads');
+    if (!collegeId || !db.prepare('SELECT 1 FROM colleges WHERE id = ?').get(collegeId)) throw new HttpError(400, 'Choose the college this College Chairperson leads');
     programId = null;
   }
   if (role === 'admin') { collegeId = null; programId = null; }
@@ -576,7 +576,7 @@ app.put('/api/students/:id', h((req, res) => {
   const b = req.body;
   let facultyId = s.faculty_id;
   if (b.faculty_id && Number(b.faculty_id) !== s.faculty_id) {
-    if (req.user.role === 'faculty') throw new HttpError(403, "Only the program's Assistant Chairman can reassign students");
+    if (req.user.role === 'faculty') throw new HttpError(403, "Only the program's Assistant Chairperson can reassign students");
     const f = facultyFor(req.user, b.faculty_id);
     if (f.college_id !== s.college_id) throw new HttpError(400, "Faculty must be in the student's college");
     facultyId = f.id;
@@ -613,7 +613,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
   const warnings = [];
   let requestedFaculty = req.body.faculty_id;
   if (req.user.role === 'faculty' && sheetEmail && sheetEmail !== req.user.email.toLowerCase()) {
-    throw new HttpError(400, `This list belongs to the advisor ${sheetAdvisor.email}, not to you. Upload your own advising list, or ask your Assistant Chairman to import this one.`);
+    throw new HttpError(400, `This list belongs to the advisor ${sheetAdvisor.email}, not to you. Upload your own advising list, or ask your Assistant Chairperson to import this one.`);
   }
   if (req.user.role !== 'faculty' && !requestedFaculty && sheetEmail) {
     const named = db.prepare("SELECT id FROM users WHERE email = ? AND role = 'faculty' AND pending = 0 AND active = 1").get(sheetEmail);
@@ -668,7 +668,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
         : defaultProgram;
       if (!program) {
         fail(!ownProgram && sheetAdvisor
-          ? `${faculty.name} has no program yet, and "${named || sheetAdvisor.department || 'this department'}" is not a program name here. Ask the College Chairman to set ${faculty.name}'s program under Faculty, then upload again`
+          ? `${faculty.name} has no program yet, and "${named || sheetAdvisor.department || 'this department'}" is not a program name here. Ask the College Chairperson to set ${faculty.name}'s program under Faculty, then upload again`
           : named
             ? `"${named}" does not match a program in ${faculty.college_name || 'this college'}. Add it under Colleges and programs, or fix the name in the file`
             : 'No Major for this student, and the program could not be worked out. Choose the advisor\'s program under Faculty, or add a Major to the file');
@@ -679,7 +679,7 @@ app.post('/api/students/upload', upload.single('file'), h(async (req, res) => {
 
       const existing = findStudent.get(no);
       if (existing && existing.faculty_id && existing.faculty_id !== faculty.id) {
-        fail("Already assigned to another faculty member (ask the program's Assistant Chairman to reassign)");
+        fail("Already assigned to another faculty member (ask the program's Assistant Chairperson to reassign)");
         continue;
       }
       if (dryRun) { existing ? summary.updated++ : summary.created++; continue; }

@@ -9,8 +9,8 @@ raise a concern, call the student, book a counselling appointment, and record th
 | Role | Belongs to | Can do |
 |---|---|---|
 | **Academic Advising Unit** (administrator) | whole university | Set up colleges and programs, create each college's chairman, see advising progress for every college, read the activity log. Sees no student records |
-| **College Chairman** (one per college) | one college | See advising progress by program and faculty in their college; add programs, assistant chairmen and faculty in their college. Sees no student records |
-| **Assistant Chairman** (one per program) | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
+| **College Chairperson** (one per college) | one college | See advising progress by program and faculty in their college; add programs, assistant chairmen and faculty in their college. Sees no student records |
+| **Assistant Chairperson** (one per program) | one program in one college | See the students, concerns and appointments in their program; add faculty in their college; change a student's advisor |
 | **Faculty** | one college | Acts in two ways (below) |
 
 A faculty member is both:
@@ -41,7 +41,7 @@ Students are not app users. Each student belongs to a program and has one adviso
 
 ### Status reports
 
-- **Chairman, Academic Advising Unit:** Home shows status by college. Tap a college to see each program in it, then a program to see each advisor.
+- **Chairperson, Academic Advising Unit:** Home shows status by college. Tap a college to see each program in it, then a program to see each advisor.
 - **Assistant administrator:** Home shows status for each faculty advisor in their program.
 - Each card shows students, concerns, **To call** (waiting), **Booked** (appointment set), **Solved**, a percent-solved bar,
   and how many concerns have waited more than 7 days with no action. Tap an advisor to open their concerns.
@@ -91,14 +91,14 @@ npx expo start
 
 ### Accounts
 
-- The first administrator account (for the Chairman of the Academic Advising Unit) is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
+- The first administrator account (for the Chairperson of the Academic Advising Unit) is created on first start: `admin@university.edu`, password from `ADMIN_PASSWORD`
   (default in `server/src/seed.js`). The app makes them choose a new password at first sign-in.
 - Faculty can register themselves from the sign-in page ("Register as faculty"), choosing their college and program. The account
   stays locked until the college chairman, the program's assistant chairman or the Advising Unit approves it (Manage > Faculty
   registrations; Home shows a banner while any are waiting). Set `REGISTER_EMAIL_DOMAINS=kfu.edu.sa` (comma-separated) to accept
   university email addresses only.
 - Forgot password: "Forgot password?" on the sign-in page sends a request to whoever may reset that person's password
-  (faculty: their college chairman or program's Assistant Chairman; Assistant Chairmen and chairmen: their chairman or
+  (faculty: their college chairman or program's Assistant Chairperson; Assistant Chairpersons and chairmen: their chairman or
   the Academic Advising Unit). They see it under Manage > Password reset requests and on Home, check it is really the
   person, and set a temporary password. The page answers the same for unknown emails.
 - If nobody in the app can reset an account (for example the only Academic Advising Unit account), run on the server

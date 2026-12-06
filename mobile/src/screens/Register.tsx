@@ -69,7 +69,7 @@ export function RegisterScreen({ navigation }: any) {
             ) : (
               <>
                 <Text style={[styles.sub, { marginBottom: 16 }]}>
-                  For faculty members. Your College Chairman or your program's Assistant Chairman approves the account before you can sign in.
+                  For faculty members. Your College Chairperson or your program's Assistant Chairperson approves the account before you can sign in.
                 </Text>
                 <ErrorText text={error} />
                 <Field label="Full name" value={f.name} onChangeText={set('name')} placeholder="Dr. First Last" autoComplete="name" />
@@ -142,7 +142,7 @@ export function RegistrationsScreen() {
   );
 }
 
-/** "Forgot password?": asks the person's chairman or Assistant Chairman to reset it. */
+/** "Forgot password?": asks the person's chairman or Assistant Chairperson to reset it. */
 export function ForgotPasswordScreen({ navigation }: any) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -179,7 +179,7 @@ export function ForgotPasswordScreen({ navigation }: any) {
             ) : (
               <>
                 <Text style={[styles.sub, { marginBottom: 16 }]}>
-                  Enter your university email. Your College Chairman or Assistant Chairman will be asked to reset your password
+                  Enter your university email. Your College Chairperson or Assistant Chairperson will be asked to reset your password
                   and give you a temporary one. The Academic Advising Unit handles requests from College Chairpersons.
                 </Text>
                 <ErrorText text={error} />
@@ -239,5 +239,5 @@ export function PasswordRequestsScreen({ navigation }: any) {
 }
 
 const ROLE_NAMES: Record<string, string> = {
-  admin: 'Academic Advising Unit', chairman: 'College Chairman', assistant: 'Assistant Chairman', faculty: 'Faculty',
+  admin: 'Academic Advising Unit', chairman: 'College Chairperson', assistant: 'Assistant Chairperson', faculty: 'Faculty',
 };
