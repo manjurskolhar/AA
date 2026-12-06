@@ -445,6 +445,20 @@ app.put('/api/users/:id', allow('admin', 'chairman', 'assistant'), h((req, res) 
   res.json(db.prepare(`${USER_SELECT} WHERE u.id = ?`).get(target.id));
 }));
 
+// Removing an Assistant Chairperson: their College Chairperson, or the Advising Unit. They hold no student records,
+// so nothing else goes with them; the activity log keeps their name on what they did.
+app.delete('/api/users/:id', allow('admin', 'chairman'), h((req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ? AND pending = 0').get(Number(req.params.id));
+  if (!target) throw new HttpError(404, 'User not found');
+  if (target.role !== 'assistant') throw new HttpError(400, 'Only Assistant Chairperson accounts can be deleted here. Turn other accounts off instead.');
+  if (req.user.role === 'chairman' && target.college_id !== req.user.college_id) {
+    throw new HttpError(403, 'You can only delete Assistant Chairpersons in your college');
+  }
+  db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+  audit(req, 'user_deleted', 'user', target.id, `assistant ${target.name} <${target.email}>`);
+  res.json({ ok: true });
+}));
+
 // The Advising Unit administrator and the college chairmen follow advising progress in the reports only:
 // no student records, concerns, appointments or course rosters, and they do not add students.
 app.use(['/api/students', '/api/cases', '/api/appointments', '/api/courses'], (req, _res, next) =>

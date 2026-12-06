@@ -193,3 +193,26 @@ describe('program report', () => {
     await api.call('PUT', `/api/users/${U['chairman.eng'].id}`, { token: T.admin, body: { active: true } });
   });
 });
+
+describe('college chairperson: deleting Assistant Chairpersons', () => {
+  const add = async (email, program) => (await api.call('POST', '/api/users', { token: T.ccis, body: { name: 'Dr. To Delete', email, password: 'Welcome2026a', role: 'assistant', program_id: program } })).body;
+  it('deletes an Assistant Chairperson of their college; the account can no longer sign in', async () => {
+    const a = await add('asst.delete1@university.edu', P.CS.id);
+    assert.equal((await api.login('asst.delete1@university.edu', 'Welcome2026a')).status, 200);
+    const r = await api.call('DELETE', `/api/users/${a.id}`, { token: T.ccis });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await api.login('asst.delete1@university.edu', 'Welcome2026a')).status, 401);
+    assert.ok(!(await api.call('GET', '/api/users?role=assistant', { token: T.ccis })).body.some((u) => u.id === a.id));
+    const log = (await api.call('GET', '/api/audit?action=user_deleted', { token: T.admin })).body;
+    assert.ok(log.some((e) => e.detail.includes('asst.delete1@university.edu')));
+  });
+  it("cannot delete another college's Assistant Chairperson, faculty, or themselves", async () => {
+    const a = await add('asst.delete2@university.edu', P.IS.id);
+    assert.equal((await api.call('DELETE', `/api/users/${a.id}`, { token: await api.tokenFor('chairman.eng@university.edu') })).status, 403);
+    assert.equal((await api.call('DELETE', `/api/users/${U.huda.id}`, { token: T.ccis })).status, 400);
+    assert.equal((await api.call('DELETE', `/api/users/${U['chairman.ccis'].id}`, { token: T.ccis })).status, 400);
+    assert.equal((await api.call('DELETE', `/api/users/${a.id}`, { token: T.faisal })).status, 403);
+    assert.equal((await api.call('DELETE', '/api/users/99999', { token: T.ccis })).status, 404);
+    assert.equal((await api.call('DELETE', `/api/users/${a.id}`, { token: T.admin })).status, 200, 'the Advising Unit may delete one too');
+  });
+});

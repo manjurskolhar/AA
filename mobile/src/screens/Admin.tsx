@@ -201,6 +201,21 @@ export function UserFormScreen({ route, navigation }: any) {
     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
   };
 
+  const canDelete = !!existing && existing.role === 'assistant' && lead;
+  const remove = async () => {
+    if (!existing) return;
+    const ok = await confirm('Delete Assistant Chairperson',
+      `Delete the account of ${existing.name} <${existing.email}>? They will no longer be able to sign in. This cannot be undone. `
+      + 'The activity log keeps their name on what they did.', 'Delete');
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.del(`/users/${existing.id}`);
+      navigation.goBack();
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
+
   const programOptions = (programs.data || [])
     .filter((p) => !collegeId || p.college_id === collegeId)
     .filter((p) => me?.role !== 'chairman' || p.college_id === me.college_id)
@@ -258,6 +273,9 @@ export function UserFormScreen({ route, navigation }: any) {
       <Button title={existing ? 'Save changes' : 'Create account'} icon="checkmark" onPress={save} loading={busy}
         disabled={!f.name || !f.email || (!existing && !f.password)
           || (role === 'faculty' && lead && !programId) || (!existing && role === 'assistant' && !programId)} style={{ marginTop: 8 }} />
+      {canDelete ? (
+        <Button title="Delete account" icon="trash-outline" variant="danger" onPress={remove} disabled={busy} style={{ marginTop: 12 }} />
+      ) : null}
     </Screen>
   );
 }
